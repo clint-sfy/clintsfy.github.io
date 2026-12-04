@@ -72,6 +72,14 @@ public class ProducerDemo {
 
 设为 `true` 后，客户端对同一生产者会话内的发送重试进行去重；它不识别另一进程再次发出的同一业务请求，也不替消费者完成幂等处理。因此订单事件仍需稳定业务 ID。相同 key 的记录默认路由到相同分区，顺序保证也只在单个分区内成立。
 
-### `linger.ms`、`batch.size` 与 `compression.type`：批量发送
+### `linger.ms`：等待凑批的时间
 
-`linger.ms` 控制等待凑批的上限，`batch.size` 限制单分区批次缓冲目标大小，`compression.type` 选择批次压缩方式。它们影响延迟、吞吐和网络字节量，初学时先保持默认值跑通收发，再针对真实消息大小与延迟要求测量调整。[官方 Producer 配置](https://kafka.apache.org/41/configuration/producer-configs/)。
+`linger.ms` 控制发送前等待更多记录加入批次的时间；批次先满时可以提前发送。增加等待可能提高批量效率，也可能增加延迟。
+
+### `batch.size`：单分区批次大小
+
+`batch.size` 设置单个分区的批次大小，影响内存和批量效率；它不是单条消息的大小上限。
+
+### `compression.type`：批次压缩方式
+
+`compression.type` 选择批次压缩方式，压缩可能减少网络字节，但会增加 CPU 消耗。先用默认值跑通，再按真实消息大小、吞吐和延迟目标测量调整。[官方 Producer 配置](https://kafka.apache.org/41/configuration/producer-configs/)。

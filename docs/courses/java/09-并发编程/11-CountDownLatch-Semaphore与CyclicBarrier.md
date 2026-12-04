@@ -32,7 +32,7 @@ description: 按一次性等待、并发名额和重复阶段选择常用同步�
 
 CountDownLatch 是“等别人完成一次”，Semaphore 是“同时最多允许 N 个”，CyclicBarrier 是“大家到齐后一起出发”。不要用 latch 代替循环屏障，也不要用 Semaphore 模拟业务完成通知而忘记 release。
 
-await 类方法可被中断或超时，返回后必须检查业务条件。同步器是协作机制，不会自动取消线程、回滚已完成工作或释放外部连接。
+多数 await 类方法可被中断；带超时的重载可能在条件未满足时返回，调用方必须检查返回值或处理超时异常。同步器是协作机制，不会自动取消线程、回滚已完成工作或释放外部连接。
 
 ## 常用用法
 
@@ -119,7 +119,7 @@ public class SemaphoreTryDemo {
             }
         } else {
             System.out.println("busy");
-// 输出：可能是 busy（如果没有及时获得许可证）
+// 输出：busy（此例不会进入该分支）
         }
     }
 }
@@ -236,7 +236,7 @@ public class ExchangerDemo {
 
 ### Semaphore(fair)：公平许可证队列
 
-公平 Semaphore 按等待顺序倾向授予许可证，但会付出排队成本；它和公平 ReentrantLock 一样需要基准证明。
+公平 Semaphore 通常按排队顺序授予许可证，但无超时的 `tryAcquire()` 可以插队，即使有其他线程正在等待。公平策略有排队成本，应结合实际负载测量。
 
 ```java
 // 作用：通过 Semaphore(fair) 公平许可证队列。
@@ -282,7 +282,7 @@ public class SynchronizerChoiceDemo {
 
 ## 易混点
 
-- CountDownLatch 只能向零递减，CyclicBarrier 可重复，Phaser 还可动态注册参与者。
+- CountDownLatch 只能向零递减，适合等待一次初始化；相比之下，CyclicBarrier 可重复用于固定参与者的阶段汇合，Phaser 还可动态注册参与者。
 - Semaphore 的许可证没有线程所有权，release 次数错误会导致“虚假的容量”。
 - CyclicBarrier 等待被中断或超时、或屏障动作失败会破坏本轮屏障；参与者到达前失败不会自动通知屏障。
 - await 超时或中断只说明等待结束，不说明业务条件满足。

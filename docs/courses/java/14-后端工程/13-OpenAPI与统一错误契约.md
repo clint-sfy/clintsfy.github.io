@@ -18,7 +18,7 @@ description: 将接口文档、HTTP 状态、校验错误和稳定错误码组�
 
 OpenAPI 是接口的机器可读描述，springdoc 根据 Spring MVC 映射和注解生成它；生成成功不意味着描述与实际响应完全一致。ProblemDetail 是 RFC 9457 的错误载体，`type` 标识问题类型、`status` 表示 HTTP 状态、`detail` 面向用户，扩展 `code` 给程序判断。correlation ID 用来定位日志，不能作为认证凭证。
 
-本文采用 JDK 20、Spring Boot 3.4 / Framework 6.2、springdoc 2.8 的兼容线，依赖 `springdoc-openapi-starter-webmvc-ui` 和 Boot validation starter，补丁由项目依赖管理锁定。Boot 4 使用 springdoc 3.x 并核对官方兼容矩阵；不要混用两个主版本。以下片段放入 Boot MVC 工程，使用注释给出的完整限定类名或相应 import，不要求独立 main。官方依据：[springdoc 配置及兼容矩阵](https://springdoc.org/)、[Spring 错误响应](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-ann-rest-exceptions.html)。
+本文采用 JDK 20、Spring Boot 3.4 / Framework 6.2、springdoc 2.8 的兼容线，依赖 `springdoc-openapi-starter-webmvc-ui` 和 Boot validation starter，补丁由项目依赖管理锁定。Boot 4 使用 springdoc 3.x 并核对官方兼容矩阵；不要混用两个主版本。以下片段放入 Boot MVC 工程，不要求独立 main；带断言的局部变量片段可放入 JUnit 测试方法，并添加测试依赖 `spring-boot-starter-test`。控制器和 advice 是独立类，必须在启动类的组件扫描范围内。官方依据：[springdoc 配置及兼容矩阵](https://springdoc.org/)、[Spring 错误响应](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-ann-rest-exceptions.html)。
 
 契约先约定语义，再写注解。创建成功返回 201 与 Location；找不到返回 404；状态冲突返回 409；格式/字段校验失败返回 400；认证失败 401 和权限不足 403 分开。不要把失败包装成 HTTP 200。分页限定 page≥0、1≤size≤100，排序只接受白名单 `id`、`createdAt` 并追加唯一键保证顺序；total 与数据可能因并发变动，不能承诺快照一致。幂等键必须绑定身份、操作和请求摘要，在服务端原子记录处理中/完成状态；同键不同请求拒绝，保留期结束后的重试不再保证去重。
 

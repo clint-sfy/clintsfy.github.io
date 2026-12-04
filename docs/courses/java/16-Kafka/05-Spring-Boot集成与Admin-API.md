@@ -12,7 +12,7 @@ description: 配置 Spring Kafka，创建 Topic，并通过 AdminClient 查询�
 
 管理 Topic 有两种入口：普通 Java 程序用 Kafka 自带 `AdminClient`；Spring Boot 项目可声明 `NewTopic` Bean。先启动[本地 Broker](./03-Kafka快速入门与安装)，普通 Java 示例沿用该页的 `kafka-clients` 依赖。Spring Boot 示例使用 Boot 管理的 `spring-kafka` 版本。不要把截图中的 Boot 2.x 配置照搬到当前项目。[Spring Kafka 参考文档](https://docs.spring.io/spring-kafka/reference/)。
 
-## `NewTopic`：声明实验 Topic
+### `NewTopic`：声明实验 Topic
 
 在 Spring 配置类里声明 Topic，启动时由 KafkaAdmin 尝试创建。`TopicBuilder.name` 接收 Topic 名，`.partitions(1)` 指定分区数，`.replicas(1)` 指定每个分区的副本数；单节点实验副本数只能是 1。把下面保存为 `KafkaTopicConfig.java`，放进 Spring Boot 应用的扫描包；`application.properties` 配置 `spring.kafka.bootstrap-servers=localhost:9092`。
 
@@ -34,7 +34,7 @@ public class KafkaTopicConfig {
 
 已有 Topic 不等于会自动改好所有分区与副本设置；运行下一段查询实际状态。单节点实验用副本数 1，生产按故障域规划。
 
-## `AdminClient.describeTopics()`：查询分区
+### `AdminClient.describeTopics()`：查询分区
 
 把下面保存为 `TopicAdminDemo.java` 并运行。`AdminClient.create` 连接 Broker；`listTopics().names()` 返回当前可见的 Topic 名；若实验 Topic 不存在，`createTopics` 先创建它。随后 `describeTopics` 取回描述对象，从 `partitions()` 中读取分区及副本信息。每一步等待上限为 10 秒，这样单独运行一次也能看到完整输入和结果。
 

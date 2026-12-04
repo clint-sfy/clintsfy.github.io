@@ -33,15 +33,15 @@ description: 速查 Apache POI 的 WorkbookFactory、SXSSFWorkbook、导入校�
 
 POI 处理的是文件格式，不负责请求授权、业务唯一性或数据库事务。导入链路通常是“限制文件大小和扩展名 → 创建 Workbook → 读取表头 → 逐行类型转换 → 行级校验 → 汇总错误 → 事务性写入”。不要把任何单元格直接拼接进 SQL，也不要因为某一行失败就悄悄跳过而不返回行号。
 
-`WorkbookFactory.create(InputStream)` 需要可读输入流并可能建立较大的内存结构；流用完后应和 Workbook 一起关闭。对于大表导出，`SXSSFWorkbook` 的窗口决定内存上限，但临时 XML 文件仍会占磁盘；POI 5.5.1 中写出 SXSSF 后要按其所有权边界安排 `close()` 与 `dispose()`，并观察临时文件清理结果。SXSSF 适合写出，不是任意大表随机读取的替代品。
+`WorkbookFactory.create(InputStream)` 需要可读输入流并可能建立较大的内存结构；流用完后应和 Workbook 一起关闭。对于大表导出，`SXSSFWorkbook` 的窗口决定内存上限，但临时 XML 文件仍会占磁盘；POI 5.5.1 中 `SXSSFWorkbook.close()` 会调用 `dispose()` 删除临时文件并关闭底层工作簿；应检查日志和临时目录，并在异常路径关闭工作簿。SXSSF 适合写出，不是任意大表随机读取的替代品。
 
 Excel 日期没有独立的“日期对象”存储，常见实现是数字加日期格式；读取时先判断日期格式，再按协议转换为 `LocalDate`/`Instant`。公式读取可选择公式文本、缓存结果或用 `FormulaEvaluator` 重新计算，但重新计算并不保证第三方函数和外部链接都可用。导入校验失败应返回稳定的行号、列名和公开原因，不能输出完整原始行或内部堆栈。
 
 ### 依赖与版本基线
 
-本文按 Java 17、Spring Boot 4.1.0/Spring Framework 7 的服务项目组织示例，Excel 依赖固定为 `org.apache.poi:poi-ooxml:5.5.1`（它提供 XSSF 与 SXSSF；只处理 `.xls` 时另看 `poi` artifact）。POI 5.5.1 使用 `CellType.FORMULA`、`Workbook` 的 `AutoCloseable` 语义和 `SXSSFWorkbook.write(OutputStream)`；旧版示例中可能出现的 `getCellTypeEnum()` 等 API 不要照抄。5.5.1 的 `SXSSFWorkbook.dispose()` 返回删除临时文件是否成功的 `boolean`，与 `close()` 关闭 Workbook/底层包的职责不同。
+本文按 Java 17、Spring Boot 4.1.0/Spring Framework 7 的服务项目组织示例，Excel 依赖固定为 `org.apache.poi:poi-ooxml:5.5.1`（它提供 XSSF 与 SXSSF；只处理 `.xls` 时另看 `poi` artifact）。POI 5.5.1 使用 `CellType.FORMULA`、`Workbook` 的 `AutoCloseable` 语义和 `SXSSFWorkbook.write(OutputStream)`；旧版示例中可能出现的 `getCellTypeEnum()` 等 API 不要照抄。5.5.1 的 `SXSSFWorkbook.close()` 内部会调用 `dispose()`；`dispose()` 已弃用且返回删除是否成功，`close()` 不返回该布尔值。不要在 close 后再调用 dispose：已删除文件可能使第二次结果为 false。
 
-前面的短片段是方法体示意：`workbook` 是已打开的 Workbook，`sheet` 是该工作簿的新表，`row` 是新行，`style` 是同一工作簿的样式；`path` 是可访问的文件路径。数据校验示例中的 `ranges` 和 `validation` 分别来自前面的对应片段。运行时需导入 `org.apache.poi.ss.usermodel.*`、`org.apache.poi.ss.util.*`、`org.apache.poi.util.IOUtils`、`org.apache.poi.xssf.streaming.SXSSFWorkbook`、`java.io.*` 和 `java.nio.file.*`，并在声明 `throws Exception` 的方法中提供这些对象。读取与导出完整生命周期见后面的示例。
+下面的短片段是方法体示意：`workbook` 是已打开的 Workbook，`sheet` 是该工作簿的新表，`row` 是新行，`style` 是同一工作簿的样式；`path` 是可访问的文件路径。数据校验示例中的 `ranges` 和 `validation` 分别来自前面的对应片段。运行时需导入 `org.apache.poi.ss.usermodel.*`、`org.apache.poi.ss.util.*`、`org.apache.poi.util.IOUtils`、`org.apache.poi.xssf.streaming.SXSSFWorkbook`、`java.io.*` 和 `java.nio.file.*`，并在声明 `throws Exception` 的方法中提供这些对象。读取与导出完整生命周期见后面的示例。
 
 ## 常用用法
 
@@ -237,8 +237,11 @@ System.out.println("closed");
 用途：用于从 POI 名称对象提供的公式文本中截取经过边界校验的片段。
 
 ```java
-String formula = workbook.getName("statusRange").getRefersToFormula();
-String tail = formula.substring(formula.indexOf('!') + 1);
+var name = workbook.getName("statusRange");
+String formula = name == null ? null : name.getRefersToFormula();
+int separator = formula == null ? -1 : formula.indexOf('!');
+if (separator < 0) throw new IllegalArgumentException("expected sheet range");
+String tail = formula.substring(separator + 1);
 System.out.println(tail);
 // 输出：命名区域公式中感叹号后的范围文本。
 // 说明：公式 "Users!$A$2:$A$10" 在 indexOf('!') 后 substring 得到 "$A$2:$A$10"；无感叹号时必须先拒绝，避免用 -1 计算错误起点。
@@ -255,8 +258,8 @@ try (SXSSFWorkbook book = new SXSSFWorkbook(100);
     book.write(out);
 }
 // 输出：path 指向可打开的 xlsx 文件。
-// 说明：workbook.write(output) 将 SXSSFWorkbook 当前内容写入目标流；它不关闭 output，写完仍需 close 并调用 dispose 清理 SXSSF 临时文件。
-// 结果：授权通过的文件以流式响应返回，资源在完成或异常时关闭。
+// 说明：workbook.write(output) 将 SXSSFWorkbook 当前内容写入目标流；它不关闭 output，写完仍需 close；POI 5.5.1 的 close 会尝试清理 SXSSF 临时文件。
+// 结果：输出文件由调用方提供；此示例不涉及授权或 HTTP。
 ```
 
 ### WorkbookFactory：读取 xlsx 或 xls
@@ -308,14 +311,12 @@ void exportRows(int count, OutputStream output) throws Exception {
         workbook.write(output);
         System.out.println("rows=" + count);
 // 输出：rows=2
-    } finally {
-        if (!workbook.dispose()) System.err.println("poi-temp-cleanup=failed");
     }
 }
-// 说明：new SXSSFWorkbook(100) 只保留最近 100 行可随机访问，旧行刷到临时文件；close 后还要 dispose，且已刷出的行不能再修改。
+// 说明：new SXSSFWorkbook(100) 只保留最近 100 行可随机访问，旧行刷到临时文件；close 会尝试删除临时文件，且已刷出的行不能再修改。
 ```
 
-窗口大小越大，随机访问尚未刷出的行越方便但内存越高；`flushRows` 后旧行不能再读取。`write(OutputStream)` 才会生成导出内容；`close()` 关闭 Workbook 资源，`dispose()` 删除 SXSSF 临时文件并在 POI 5.5.1 返回清理是否成功。对 SXSSF 输出可用 try-with-resources 负责 `close()`，再在 `finally` 观察 `dispose()` 结果；这两个 API 职责不同，`dispose()` 不是普通 Workbook 的通用关闭步骤。输出 HTTP 响应时还应设置文件名和异常处理，不能把生成中的半文件标记为成功。
+窗口大小越大，随机访问尚未刷出的行越方便但内存越高；`flushRows` 后旧行不能再读取。`write(OutputStream)` 才会生成导出内容；在 POI 5.5.1 中，try-with-resources 调用 `close()`，它内部关闭 writer、调用 `dispose()` 尝试删除临时文件，并关闭底层 Workbook；由于 `close()` 不返回删除结果，生产环境应监控 POI 日志和临时目录容量。不要在关闭后再次调用已弃用的 `dispose()`。输出 HTTP 响应时还应设置文件名和异常处理，不能把生成中的半文件标记为成功。
 
 ### 注解列映射：声明字段到列
 
@@ -359,7 +360,7 @@ List<String> importExcel(InputStream input) throws Exception {
         for (var row : sheet) {
             var cell = row.getCell(0, org.apache.poi.ss.usermodel.Row.MissingCellPolicy.RETURN_BLANK_AS_NULL);
             String value = cell == null ? "" : new org.apache.poi.ss.usermodel.DataFormatter().formatCellValue(cell);
-            if (value.isBlank()) throw new IllegalArgumentException("row validation failed");
+            if (value.isBlank()) throw new IllegalArgumentException("row " + (row.getRowNum() + 1) + " column 1: required");
             rows.add(value);
         }
     }
@@ -367,7 +368,7 @@ List<String> importExcel(InputStream input) throws Exception {
 }
 System.out.println("importedRows=2");
 // 输出：importedRows=2
-// 说明：importExcel(input) 用 WorkbookFactory 打开首个 sheet，按行构造 DTO，并把空表头、坏单元格和行号错误留在导入边界；input/Workbook 均会关闭。
+// 说明：importExcel(input) 读取首个 sheet 的第一列；空值异常包含行列位置，input/Workbook 均会关闭。此例尚未验证表头或构造 DTO。
 ```
 
 导入中一行校验失败要决定“整批拒绝”还是“返回逐行错误”，不能默默丢弃。
@@ -389,15 +390,13 @@ byte[] exportExcel(List<String> values) throws Exception {
             for (int i = 0; i < values.size(); i++)
                 sheet.createRow(i).createCell(0).setCellValue(values.get(i));
             workbook.write(output);
-        } finally {
-            if (!workbook.dispose()) System.err.println("poi-temp-cleanup=failed");
         }
         return output.toByteArray();
     }
 }
 System.out.println("exportedNonEmpty=true");
 // 输出：exportedNonEmpty=true
-// 说明：exportExcel(rows, output) 创建 sheet、写入表头与 rows.size() 条数据后调用 SXSSFWorkbook.write；output 由调用方拥有，工作簿临时文件在 finally 清理。
+// 说明：exportExcel(values) 创建 sheet，逐行写值并返回字节数组；本例不写表头，close 会尝试清理工作簿临时文件。
 ```
 
 生产大文件通常把受控 HTTP 输出流直接传给 `write`，避免额外的字节数组峰值。
@@ -522,7 +521,7 @@ System.out.println(validateRows(List.of("Ann", "")));
 ## 易混点
 
 - `WorkbookFactory` 统一创建读取对象，`SXSSFWorkbook` 主要用于大表流式写出；二者不是同一种内存策略。
-- SXSSF 的窗口限制内存但产生临时文件；`close()` 关闭 Workbook，`dispose()` 负责临时文件删除并返回成功标记，按输出生命周期组合使用，不能只关输入流。
+- SXSSF 的窗口限制内存但产生临时文件；POI 5.5.1 的 `close()` 会尝试删除临时文件并关闭底层 Workbook；不能只关输入流，也不要在 close 后重复调用 dispose。
 - Excel 日期通常是数值加格式，公式既有公式文本又可能有缓存值，必须按协议决定读取方式。
 - 注解列映射只解决列到字段的定位，不自动完成类型、长度、唯一性或权限校验。
 - 导入校验失败应返回行列位置和公开原因；不能把异常堆栈或整行敏感数据直接回传。
@@ -535,8 +534,8 @@ System.out.println(validateRows(List.of("Ann", "")));
 解析：行级校验需要给出行号和列名，并明确整批拒绝或部分接受；格式解析与业务验证是两个边界。
 
 2. `SXSSFWorkbook` 写出后为什么还要关注 `dispose()`？
-答案：`close()` 结束 Workbook 资源，`dispose()` 负责删除 SXSSF 生成的临时文件，并在 POI 5.5.1 返回清理是否成功。
-解析：两者是不同责任；写出成功、异常和取消都要观察临时文件清理结果，但不应把 `dispose()` 套到不产生 SXSSF 临时文件的普通 Workbook 上。
+答案：SXSSF 会产生临时文件；POI 5.5.1 的 `close()` 会调用已弃用的 `dispose()` 尝试删除它们。
+解析：在成功、异常和取消路径都应关闭 Workbook，并监控日志及临时目录；关闭后重复调用 dispose 无法可靠判断第一次的清理结果。
 
 3. Excel 日期和公式为什么不能直接按字符串读取？
 答案：日期常以带格式的数值存储，公式单元格还包含公式文本与缓存计算结果。
@@ -553,6 +552,6 @@ System.out.println(validateRows(List.of("Ann", "")));
 ## 快速回顾
 
 - 会用 `WorkbookFactory.create` 读取 `.xls`/`.xlsx` 并关闭 Workbook。
-- 会用 `SXSSFWorkbook` 导出大表，理解窗口、`close()` 与 `dispose()` 的区别。
+- 会用 `SXSSFWorkbook` 导出大表，理解窗口和 POI 5.5.1 的 `close()` 清理行为。
 - 会用 `DateUtil.isCellDateFormatted` 和 `FormulaEvaluator` 处理日期与公式。
 - 能按行校验导入数据，并给出成功与失败的稳定行列信息。

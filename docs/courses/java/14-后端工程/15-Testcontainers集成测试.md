@@ -20,7 +20,7 @@ Testcontainers 管理 Docker 容器，不提供数据库语义的替身。随机
 
 本文使用 JDK 20、Spring Boot 3.4、JUnit 5、Testcontainers 1.20.x 的 API，依赖 `org.testcontainers:junit-jupiter`、`mysql`、Connector/J；Boot 集成另需 test scope `spring-boot-testcontainers`。Testcontainers 2.x 模块名和包迁移需独立核对，不能混装 BOM。MySQL 镜像使用 8.0；Redis 使用经过团队验证的稳定主版本（教学示例为 7），CI 应锁定具体镜像 digest，避免浮动标签改变测试。依据：[Jupiter 生命周期](https://java.testcontainers.org/test_framework_integration/junit_5/)、[MySQL 模块](https://java.testcontainers.org/modules/databases/mysql/)、[Boot 连接集成](https://docs.spring.io/spring-boot/reference/testing/testcontainers.html)。
 
-运行顺序是 Docker 可用 → 容器就绪 → 注册地址 → Boot 启动 → Flyway 迁移 → 初始化独立数据 → 断言 → 清理 → 停止。自动回滚只保护测试线程内受同一事务管理器控制的写入，不能清理 Redis、服务器线程或异步任务。以下示例未执行真实 Docker 集成；代码所述结果是运行时必须检查的断言，不是已发生的成功记录。
+运行顺序是 Docker 可用 → 容器就绪 → 注册地址 → Boot 启动 → Flyway 迁移 → 初始化独立数据 → 断言 → 清理 → 停止。自动回滚只保护测试线程内受同一事务管理器控制的写入，不能清理 Redis、服务器线程或异步任务。类示例放在带 Boot 启动类的测试工程中；`try` 代码块是测试方法体，放进 `@Test void test() throws Exception` 后运行，依赖按上文配置。以下示例未执行真实 Docker 集成；代码所述结果是运行时必须检查的断言，不是已发生的成功记录。
 
 ## 常用用法
 

@@ -68,11 +68,11 @@ try (Connection connection = source.getConnection();
 // 初始：方法参数Connection connection；输入含看似SQL的文字。
 String input = "x' OR 1=1 --";
 try (PreparedStatement statement = connection.prepareStatement(
-        "SELECT id FROM learning_lab.users WHERE name=? ORDER BY id")) {
+        "SELECT id FROM learning_lab.users WHERE username=? ORDER BY id")) {
     statement.setString(1,input);
     try (ResultSet result = statement.executeQuery()) {
         while (result.next()) System.out.println(result.getLong(1));
-        // 输出：匹配的id；只返回name精确等于input的行，不会因输入返回全表。
+        // 输出：匹配的id；只返回username与input按列排序规则比较相等的行，不会因输入返回全表。
     }
 }
 ```

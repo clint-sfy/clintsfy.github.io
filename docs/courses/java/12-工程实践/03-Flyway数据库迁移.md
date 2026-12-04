@@ -24,17 +24,34 @@ Flyway 通过迁移文件和 schema history 表记录已应用的版本及校验
 
 ## 常用用法
 
+先在空的隔离实验库中创建以下两个文件。假设 Flyway CLI 已配置该库的连接信息，并将 `flyway.locations` 指向这两个文件所在目录；首次迁移时 Flyway 会建立 schema history 表。MySQL 支持模块是否需要额外安装取决于所用 Flyway 发行版和版本。
+
+```sql
+-- V1__create_account.sql
+CREATE TABLE account (
+  id BIGINT PRIMARY KEY,
+  name VARCHAR(80) NOT NULL
+) ENGINE=InnoDB;
+INSERT INTO account (id, name) VALUES (1, 'Ada');
+```
+
+```sql
+-- V2__add_status.sql
+ALTER TABLE account ADD COLUMN status VARCHAR(16) NOT NULL DEFAULT 'active';
+```
+
 ### flyway.migrate：Flyway versioned migration 按版本追加结构变化
 
 用于记录一次性、按顺序执行的结构或数据变更；已在共享环境应用的文件应视为不可变。
 
 ```shell
-# 初始状态：migrations/ 中有唯一命名的V1、V2文件，受控 MySQL 8.0 实验库已有 schema history。
+# 初始状态：migrations/ 中有唯一命名的V1、V2文件，受控 MySQL 8.0 实验库为空，首次执行时创建 schema history。
 # 文件：V1__create_account.sql
 # 文件：V2__add_status.sql
 # 关键变化：migrate按V1、V2顺序应用迁移。
 flyway info
 flyway -validateOnMigrate=true migrate
+flyway info
 # 输出：info 显示 V1、V2 成功；schema history 对应版本记录成功状态与校验和。
 ```
 
@@ -49,6 +66,7 @@ SQL 文件名使用 `V版本__描述.sql`，版本需唯一且可排序；团队
 # 文件：R__active_accounts.sql，校验和与history中的版本不同。
 # 关键变化：migrate先运行待执行V迁移，再重跑变化的R迁移。
 flyway migrate
+flyway info
 # 输出：info 中 R__active_accounts 显示成功并记录新 checksum。
 ```
 

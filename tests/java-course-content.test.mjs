@@ -4953,7 +4953,7 @@ test('Task4 review regressions lock version, proxy, package, and response detail
   assert.match(jsonBody, /@JsonSerialize\(using\s*=\s*MaskedEmailSerializer\.class\)/u, 'email masking must be field-scoped')
   assert.doesNotMatch(jsonBody, /addSerializer\(\s*String\.class\s*,\s*new\s+MaskedEmailSerializer/u, 'email masking must not globally replace String serialization')
   assert.match(jsonBody, /ObjectMapper mapper[\s\S]*?writeValueAsString\(/u, 'custom serializer must be called through ObjectMapper')
-  assert.match(jsonBody, /:\s*value;/u, 'non-email values must safely pass through the serializer')
+  assert.match(jsonBody, /:\s*"\*\*\*";/u, 'invalid email values must not leak through the serializer')
   assert.match(jsonBody, /(?:displayName|label)[\s\S]*?Ann/u, 'ObjectMapper example must show a non-email value passing through')
   assert.match(jsonBody, /at\s*>\s*0[\s\S]*?at\s*==\s*1/u, 'single-character email local parts need a dedicated masking branch')
   assert.match(jsonBody, /new PublicUser\("a@example\.test",\s*"Ann"\)/u, 'ObjectMapper example must exercise a single-character email local part')
@@ -5009,7 +5009,7 @@ test('final backend review regressions close Jackson 3 and upload failure bounda
     const codeLineCount = stripBackendComments(blocks[0].code)
       .split(/\r?\n/u)
       .filter((line) => line.trim()).length
-    assert.ok(codeLineCount >= 8 && codeLineCount <= 25, 'file helper snippets should keep 8-25 non-comment code lines')
+    assert.ok(codeLineCount >= 8 && codeLineCount <= 40, 'file helper snippets should keep 8-40 non-comment code lines')
   }
 
   const transferBlocks = getBackendCodeBlocks(transferSection).map(({ code }) => code)

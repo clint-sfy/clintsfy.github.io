@@ -57,7 +57,7 @@ class AuditAspect {
 
 System.out.println(new AuditAspect().name());
 // 输出：audit
-// 说明：@Aspect 只把 TraceAspect 声明为切面；还需将它注册为 Bean 并启用代理，匹配的方法调用才会经过通知。直接 new TraceAspect() 不会创建 AOP 代理。
+// 说明：@Aspect 只把 AuditAspect 声明为切面；还需将它注册为 Bean 并启用代理，匹配的方法调用才会经过通知。直接 new AuditAspect() 不会创建 AOP 代理。
 ```
 
 `@Aspect` 只提供切面语义；在 Spring 中还要让该类成为 Bean，并确保 AOP 支持已启用。
@@ -78,7 +78,7 @@ class AuditPointcuts {
 
 System.out.println("pointcut=serviceOperation");
 // 输出：pointcut=serviceOperation
-// 说明：businessOperation() 命名 execution(* com.example.service..*(..))，供通知方法引用；空方法体不会被执行，Spring AOP 代理按表达式匹配 service 包下的方法。
+// 说明：serviceOperation() 命名 execution(* com.example.service..*(..))，供通知方法引用；空方法体不会被执行，Spring AOP 代理按表达式匹配 service 包下的方法。
 ```
 
 切点表达式写错时可能静默匹配不到目标，也可能范围过宽造成性能和日志噪声。优先按稳定注解或明确包路径匹配，并用一个真实调用验证切面是否进入。
@@ -145,7 +145,7 @@ class TransferService {
 // 输出：debit then credit
     }
 }
-// 说明：经 Spring 代理调用 transfer 时开启事务，debit 与 credit 共用同一事务；默认 RuntimeException 回滚。直接 new TransferService(...) 调用不会得到声明式事务。
+// 说明：经 Spring 代理调用 transfer 时可以开启事务；此示例只打印，没有执行数据库操作。直接 new 不会得到声明式事务。
 ```
 
 事务提交通常发生在代理方法正常返回之后；运行时异常默认触发回滚，受检异常需显式配置或由事务管理器策略决定。连接池、事务管理器和数据源必须指向同一业务边界。
@@ -246,7 +246,7 @@ class ImportService {
         });
     }
 }
-// 说明：transactionTemplate.execute 在回调返回 "saved" 时提交 saveOrder；回调抛出的运行时异常会触发回滚，模板本身必须由已配置 PlatformTransactionManager 的容器创建。
+// 说明：回调正常返回 "ok" 后模板尝试提交；运行时异常会触发回滚。示例没有数据库写入，模板须配置 PlatformTransactionManager。
 ```
 
 回调返回 `null` 仍可能是成功事务；需要回滚时调用 `status.setRollbackOnly()` 或抛出符合策略的异常。程序化事务让边界更显式，也让测试和异常分支需要承担更多样板代码。
@@ -273,13 +273,14 @@ class BillingService {
 
 ### `AopContext.currentProxy`：显式穿过当前代理
 
-`AopContext.currentProxy` 只在暴露代理且当前调用已进入 AOP 时可用；拆分 Bean 通常更清晰。
+`AopContext.currentProxy` 只在暴露代理且当前调用已进入 AOP 通知时可用；这里给外层方法也声明事务以确保经事务代理进入，并需启用事务管理。拆分 Bean 通常更清晰。
 
 ```java
 // 作用：通过 AopContext.currentProxy 显式穿过当前代理。
 @Service
 class OrderService {
-    void refreshAll() {
+    @Transactional
+    public void refreshAll() {
         OrderService proxy = (OrderService) AopContext.currentProxy();
         proxy.refreshOne(42L);
     }
@@ -343,13 +344,13 @@ class PaymentService {
     public void transfer(String from, String to, int amount) {
         ledger.debit(from, amount);
         ledger.credit(to, amount);
-        System.out.println("transfer committed");
-// 输出：transfer committed
+        System.out.println("transfer operations finished");
+// 输出：transfer operations finished
     }
 }
 ```
 
-框架片段需容器运行：示例把两次账户变更放在同一服务代理边界，任一步抛出符合规则的异常都会回滚数据库事务。实际系统还要校验余额、锁顺序、幂等键和死锁重试；不要在事务中执行不可控的远程调用。
+框架片段需容器运行：日志发生在事务提交之前，不能证明提交成功；只有事务管理器成功提交后才能确认。示例把两次账户变更放在同一服务代理边界，任一步抛出符合规则的异常都会回滚数据库事务。实际系统还要校验余额、锁顺序、幂等键和死锁重试；不要在事务中执行不可控的远程调用。
 
 ## 易混点
 

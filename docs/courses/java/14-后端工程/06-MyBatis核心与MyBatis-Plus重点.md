@@ -329,15 +329,16 @@ class UserFacade {
 ```java
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 
+// 前提：MP 已通过 Mapper 初始化上节 User 的表元数据。
 LambdaQueryWrapper<User> query = new LambdaQueryWrapper<User>()
     .eq(User::getStatus, "ACTIVE")
     .orderByDesc(User::getCreatedAt);
 System.out.println(query.getSqlSegment().contains("status"));
 // 输出：true
-// 说明：wrapper.eq(User::getStatus, "ACTIVE").ge(User::getAge, 18) 生成 status = ? AND age >= ?，绑定值为 ACTIVE 与 18。
+// 说明：本例绑定 ACTIVE，并按 created_at 降序排列。
 ```
 
-Wrapper 只表达 SQL 条件，不自动替代输入校验、索引设计或业务授权；复杂子查询、窗口函数和方言 SQL 要评估 XML 是否更清晰。
+独立运行 `getSqlSegment()` 前必须初始化实体元数据；仅定义 User 类而没有初始化 MP 映射时会报 lambda cache 不存在。可在已配置 Mapper 的测试中运行本例。Wrapper 只表达 SQL 条件，不自动替代输入校验、索引设计或业务授权；复杂子查询、窗口函数和方言 SQL 要评估 XML 是否更清晰。
 
 ### 分页：配合拦截器控制结果集
 
@@ -371,7 +372,7 @@ MP 分页需要注册对应拦截器，并限制最大页大小；深分页应�
 
 用途：用于在联表、窗口函数、数据库方言或性能敏感场景保留完整 SQL，并与 Wrapper 的简单 CRUD 形成可解释对照。
 
-```sql
+```xml
 <select id="findLatest" resultType="example.User">
   SELECT u.id, u.username
   FROM app_user u
@@ -379,9 +380,10 @@ MP 分页需要注册对应拦截器，并限制最大页大小；深分页应�
   ORDER BY u.created_at DESC
   LIMIT #{limit}
 </select>
--- 输出：复杂排序和 LIMIT 的 SQL 结构在 XML 中完整可审查
--- 作用：用于在联表、窗口函数、数据库方言或性能敏感场景保留完整 SQL，并与 Wrapper 的简单 CRUD 形成可解释对照。
+<!-- 复杂排序和 LIMIT 的 SQL 结构在 XML 中完整可审查。 -->
 ```
+
+结果：查询返回符合状态的最新用户，数量由 `limit` 参数控制。
 
 选择原生 XML 不表示放弃类型安全：接口参数、`#{}` 绑定、结果映射和测试仍应保持明确。反过来，简单单表 CRUD 用 MP 可降低重复代码，关键是按查询复杂度取舍。
 
@@ -395,8 +397,8 @@ MP 分页需要注册对应拦截器，并限制最大页大小；深分页应�
 ## 简单案例
 
 ```sql
-<select id="findForUpdate" resultMap="userMap">
-  SELECT id AS user_id, username AS user_name, balance
+<select id="findForUpdate" resultType="example.Account">
+  SELECT id, username, balance
   FROM account WHERE id = #{id} FOR UPDATE
 </select>
 ```
@@ -426,7 +428,7 @@ class TransferService {
 }
 ```
 
-框架片段需容器和真实数据源运行：Service 事务包住两次加锁查询与更新，Mapper XML 使用 `#{}` 绑定值；实际系统还要固定锁顺序、校验金额、处理死锁重试和幂等请求。
+框架片段需容器和真实数据源运行：`example.Account`、`AccountMapper` 及其 `findForUpdate`、`debit`、`credit` SQL 需由工程提供，`Account` 应支持 MyBatis 按列构造或映射；Service 应注册为 Bean 并通过代理调用。Service 事务包住两次加锁查询与更新，Mapper XML 使用 `#{}` 绑定值；实际系统还要固定锁顺序、校验金额、处理死锁重试和幂等请求。
 
 ## 易混点
 

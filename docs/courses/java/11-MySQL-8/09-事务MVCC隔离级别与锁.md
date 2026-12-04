@@ -175,7 +175,7 @@ SELECT * FROM lab_lock WHERE id=15 FOR UPDATE;
 -- B：另一个连接先设短超时，再尝试插入。
 SET SESSION innodb_lock_wait_timeout=3;
 START TRANSACTION;
-INSERT INTO lab_lock VALUES (15,9);
+INSERT INTO learning_lab.lab_lock VALUES (15,9);
 ROLLBACK;
 -- A：B超时并回滚后，回到A执行ROLLBACK。
 ROLLBACK;

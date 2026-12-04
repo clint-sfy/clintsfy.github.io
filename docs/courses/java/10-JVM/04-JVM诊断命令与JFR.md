@@ -65,6 +65,12 @@ public class JpsHintDemo {
 }
 ```
 
+以下 Java 程序只打印命令，不会执行诊断；要实际使用，请在终端运行下面的命令。
+
+```shell
+jps -lv
+```
+
 ### jcmd VM.version：确认目标 JVM
 
 先确认目标确实是预期 JDK 版本，再解释 GC 参数或 API 行为；不同发行版的诊断输出字段可能不同。
@@ -79,6 +85,14 @@ public class JcmdVersionHintDemo {
 }
 ```
 
+以下 Java 程序只打印命令，不会执行诊断；要实际使用，请在终端运行下面的命令。
+
+把 `<pid>` 替换为目标 Java 进程号（可先运行 `jps -lv` 查找）。
+
+```shell
+jcmd <pid> VM.version
+```
+
 ### 捕获线程快照：同时记录线程与锁信息
 
 重点观察 RUNNABLE、BLOCKED、WAITING、锁拥有者、等待对象和调用栈。
@@ -91,6 +105,14 @@ public class ThreadPrintHintDemo {
 // 输出：jcmd <pid> Thread.print -l
     }
 }
+```
+
+以下 Java 程序只打印命令，不会执行诊断；要实际使用，请在终端运行下面的命令。
+
+把 `<pid>` 替换为目标 Java 进程号（可先运行 `jps -lv` 查找）。
+
+```shell
+jcmd <pid> Thread.print -l
 ```
 
 连续采集多份并按时间对比，能区分短暂竞争与长期卡住。
@@ -109,6 +131,14 @@ public class JstackHintDemo {
 }
 ```
 
+以下 Java 程序只打印命令，不会执行诊断；要实际使用，请在终端运行下面的命令。
+
+把 `<pid>` 替换为目标 Java 进程号（可先运行 `jps -lv` 查找）。
+
+```shell
+jstack -l <pid>
+```
+
 不要因一次空输出就判断没有线程问题。
 
 ### jmap -histo:live：类直方图
@@ -125,6 +155,14 @@ public class JmapHistogramHintDemo {
 }
 ```
 
+以下 Java 程序只打印命令，不会执行诊断；要实际使用，请在终端运行下面的命令。
+
+把 `<pid>` 替换为目标 Java 进程号（可先运行 `jps -lv` 查找）。
+
+```shell
+jmap -histo:live <pid>
+```
+
 ### jmap -dump：生成堆转储
 
 堆转储通常很大且可能包含业务数据，目录、权限、加密和保留周期要提前规划。
@@ -137,6 +175,14 @@ public class JmapDumpHintDemo {
 // 输出：jmap -dump:live,format=b,file=app.hprof <pid>
     }
 }
+```
+
+以下 Java 程序只打印命令，不会执行诊断；要实际使用，请在终端运行下面的命令。
+
+把 `<pid>` 替换为目标 Java 进程号（可先运行 `jps -lv` 查找）。
+
+```shell
+jmap -dump:live,format=b,file=app.hprof <pid>
 ```
 
 OOM 自动转储与 jcmd GC.heap_dump 也是常见替代方案。
@@ -153,6 +199,14 @@ public class JstatGcHintDemo {
 // 输出：jstat -gcutil <pid> 1000 10
     }
 }
+```
+
+以下 Java 程序只打印命令，不会执行诊断；要实际使用，请在终端运行下面的命令。
+
+把 `<pid>` 替换为目标 Java 进程号（可先运行 `jps -lv` 查找）。
+
+```shell
+jstat -gcutil <pid> 1000 10
 ```
 
 ### 完成一次 JFR 记录：启动、导出并停止
@@ -172,6 +226,18 @@ public class JfrCommandHintDemo {
     }
 }
 ```
+
+以下 Java 程序只打印命令，不会执行诊断；要实际使用，请在终端运行下面的命令。
+
+把 `<pid>` 替换为目标 Java 进程号（可先运行 `jps -lv` 查找）。
+
+```shell
+jcmd <pid> JFR.start name=diag settings=profile duration=60s filename=diag.jfr
+jcmd <pid> JFR.dump name=diag filename=diag-now.jfr
+jcmd <pid> JFR.stop name=diag
+```
+
+先启动记录；在 60 秒结束前按需导出和停止。若等待 60 秒，记录会自动结束并写入 `diag.jfr`，此时无需再执行 dump 和 stop。
 
 文件包含线程、类、分配和业务事件，保存和共享前要审查敏感字段。
 
@@ -213,6 +279,14 @@ public class JcmdHistogramHintDemo {
 }
 ```
 
+以下 Java 程序只打印命令，不会执行诊断；要实际使用，请在终端运行下面的命令。
+
+把 `<pid>` 替换为目标 Java 进程号（可先运行 `jps -lv` 查找）。
+
+```shell
+jcmd <pid> GC.class_histogram
+```
+
 ### jcmd VM.native_memory：本地内存分类
 
 Native Memory Tracking 必须在启动时启用，不能事后补开；它有运行时开销，适合专门诊断元空间、线程栈、代码缓存和本地分配的异常。
@@ -227,6 +301,15 @@ public class NativeMemoryHintDemo {
 // 输出：NMT 查询命令
     }
 }
+```
+
+以下 Java 程序只打印命令，不会执行诊断；要实际使用，请在终端运行下面的命令。
+
+把 `app.jar` 替换为自己的应用文件；把 `<pid>` 替换为目标 Java 进程号（可先运行 `jps -lv` 查找）。
+
+```shell
+java -XX:NativeMemoryTracking=summary -jar app.jar
+jcmd <pid> VM.native_memory summary
 ```
 
 ### JFR EventSettings：按事件降低噪声
@@ -262,6 +345,14 @@ public class CompilerQueueHintDemo {
 // 输出：jcmd <pid> Compiler.queue
     }
 }
+```
+
+以下 Java 程序只打印命令，不会执行诊断；要实际使用，请在终端运行下面的命令。
+
+把 `<pid>` 替换为目标 Java 进程号（可先运行 `jps -lv` 查找）。
+
+```shell
+jcmd <pid> Compiler.queue
 ```
 ## 简单案例
 

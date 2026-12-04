@@ -320,7 +320,7 @@ final class MaskedEmailSerializer extends JsonSerializer<String> {
         int at = value.indexOf('@');
         String masked = at > 0 && at < value.length() - 1
             ? (at == 1 ? "*" : value.charAt(0) + "***") + value.substring(at)
-            : value;
+            : "***";
         gen.writeString(masked);
     }
 }
@@ -349,7 +349,7 @@ System.out.println(singleCharLocal);
 // 输出：{"email":"*@example.test","displayName":"Ann"}
 ```
 
-`@JsonSerialize` 和 `@JsonDeserialize` 把具体实现绑定到字段或类型，示例中的 `EmailDeserializer` 代表项目自己的反序列化器；这里使用字段级 serializer 并由 `ObjectMapper.writeValueAsString` 实际调用，不会全局替换所有 `String` 的序列化。脱敏条件从 `at > 0` 开始：单字符本地部（如 `a@example.test`）输出 `*@example.test`，更长本地部保留首字符；不含 `@` 或缺少域部分的值安全透传，未绑定 serializer 的 `displayName` 也保持 `Ann`。这个代码块使用 Jackson 2 API，因此 serializer 的 core/databind 类型来自 `com.fasterxml.jackson.*`；迁移 Jackson 3 时分别改为 `tools.jackson.core.*`、`tools.jackson.databind.*` 与 `tools.jackson.databind.annotation.*`，而 `@JsonFormat`/`@JsonInclude` 仍保留 `com.fasterxml.jackson.annotation.*`。敏感字段还应在日志、错误响应和缓存 key 中分别检查，单一注解覆盖不了所有输出路径。
+`@JsonSerialize` 和 `@JsonDeserialize` 把具体实现绑定到字段或类型，示例中的 `EmailDeserializer` 代表项目自己的反序列化器；这里使用字段级 serializer 并由 `ObjectMapper.writeValueAsString` 实际调用，不会全局替换所有 `String` 的序列化。脱敏条件从 `at > 0` 开始：单字符本地部（如 `a@example.test`）输出 `*@example.test`，更长本地部保留首字符；不含 `@` 或缺少域部分的值统一输出 `***`，避免无效输入绕过遮蔽，未绑定 serializer 的 `displayName` 也保持 `Ann`。这个代码块使用 Jackson 2 API，因此 serializer 的 core/databind 类型来自 `com.fasterxml.jackson.*`；迁移 Jackson 3 时分别改为 `tools.jackson.core.*`、`tools.jackson.databind.*` 与 `tools.jackson.databind.annotation.*`，而 `@JsonFormat`/`@JsonInclude` 仍保留 `com.fasterxml.jackson.annotation.*`。敏感字段还应在日志、错误响应和缓存 key 中分别检查，单一注解覆盖不了所有输出路径。
 
 ### Jackson 3 自定义序列化：ValueSerializer/ValueDeserializer
 
@@ -369,7 +369,7 @@ final class MaskedEmailValueSerializer extends ValueSerializer<String> {
         int at = value.indexOf('@');
         String masked = at > 0 && at < value.length() - 1
                 ? (at == 1 ? "*" : value.charAt(0) + "***") + value.substring(at)
-                : value;
+                : "***";
         gen.writeString(masked);
     }
 }
@@ -440,7 +440,7 @@ class RedisSerializationConfig {
 
 System.out.println("redis=StringSerializer");
 // 输出：redis=StringSerializer
-// 说明：key/hashKey 使用 StringRedisSerializer，value/hashValue 使用限定 DTO 的 JSON 序列化器；例如 user:42 的字节 key 稳定，缓存 value 只能反序列化为约定类型，不能接受任意类元数据。
+// 说明：key/value/hashKey/hashValue 都使用 StringRedisSerializer；若需要 JSON，请先将限定 DTO 转成 JSON 字符串或配置类型明确的 JSON serializer。
 ```
 
 这是一个由 Spring 容器提供 `RedisConnectionFactory` 的配置片段，需在容器中创建 Bean，不是可独立运行的单文件程序；`afterPropertiesSet()` 确保 serializer 设置完成后再使用。JSON 值 serializer 要锁定 DTO 类型、版本和未知字段策略，避免对不可信数据开启任意类型反序列化。Redis key 要有命名空间和长度边界，缓存 miss、旧版本值和 serializer 不兼容都应按 miss 或可观测失败处理；不要把访问授权完全交给缓存里的 claims。
@@ -451,7 +451,7 @@ System.out.println("redis=StringSerializer");
 - [Map 基础](/courses/java/05-泛型与集合/07-Map常用API)：读取树模型、配置选项和错误映射时查 Map 的键值边界。
 - [String 文本处理](/courses/java/02-数组与文本/02-String与文本处理)：规范化日期文本、媒体类型和缓存 key 时查字符串 API。
 - [JSON 与 Java 对象转换](/courses/java/02-数组与文本/05-JSON与Java对象转换)：比较 Hutool JSONUtil 与 Spring 消息转换的责任边界。
-- Redis（第 15 章内容整理中）：继续学习 TTL、缓存一致性和脚本边界。
+- [Redis 与缓存一致性](/courses/java/15-Redis/09-缓存穿透击穿雪崩与一致性)：继续学习 TTL、缓存一致性和故障边界。
 
 ## 简单案例
 
@@ -482,7 +482,7 @@ System.out.println(input.contains("occurredAt") ? "json-boundary=explicit" : "in
 ## 课后小问
 
 1. 为什么 Jackson 3 示例不能只把 `ObjectMapper` 的 import 改成 `tools.jackson`？
-答案：Jackson 3 迁移了 databind、core、annotation 和 serializer 等包族，模块配置和 API 也可能变化，必须按实际依赖整体检查。
+答案：Jackson 3 迁移了 databind、core 和部分 databind 注解等包族，serializer 名称及模块配置也可能变化，必须按实际依赖整体检查；常用的 `@JsonFormat` 等仍来自 `com.fasterxml.jackson.annotation`。
 解析：混用 `com.fasterxml.jackson.*` 和 `tools.jackson.*` 会产生编译或运行时类型不兼容；版本升级应由依赖锁定和序列化回归测试保护。
 
 2. 日期字段为什么优先考虑 `OffsetDateTime` 或 `Instant`？

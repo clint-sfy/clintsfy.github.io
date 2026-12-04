@@ -45,6 +45,8 @@ MDC 通常是线程局部上下文；进入请求或任务时 `put`，在 `final
 
 日志关联 ID 是可观测元数据而不是用户输入回显：`traceId`、`jobId` 只允许短的 `[A-Za-z0-9._:-]` 字符串并拒绝 CR/LF，长度上限统一为 64 个字符。日志白名单中 `password`、`secret`、`token` 均不记录，完整请求体或上传内容也禁止进入日志；必要时只记录脱敏后的摘要。
 
+下方是放在工具类中的字段与方法片段；其他示例引用 `safeContextId` 时，需在对应类中提供该方法或通过工具类调用。
+
 ```java
 import java.util.regex.Pattern;
 
@@ -145,12 +147,14 @@ Logback XML 中通常把 `RollingFileAppender` 配合 `SizeAndTimeBasedRollingPo
 import org.slf4j.MDC;
 
 void handle(String traceId) {
+    String previous = MDC.get("traceId");
     MDC.put("traceId", safeContextId(traceId));
     try {
         System.out.println("trace=" + MDC.get("traceId"));
 // 输出：trace=req-7
     } finally {
-        MDC.remove("traceId");
+        if (previous == null) MDC.remove("traceId");
+        else MDC.put("traceId", previous);
     }
 }
 // 作用：用于让同一请求的日志带上 `traceId`，并在复用线程返回池前清理上下文。
@@ -166,12 +170,11 @@ Logback pattern 中用 `%X{traceId}` 读取 MDC；没有 `finally` 清理时，�
 
 ```java
 String maskToken(String token) {
-    if (token == null || token.length() < 8) return "***";
-    return token.substring(0, 2) + "***" + token.substring(token.length() - 2);
+    return "***"; // 令牌本身不进入日志，包括首尾字符。
 }
 
 System.out.println(maskToken("token-123456"));
-// 输出：to***56
+// 输出：***
 // 作用：用于在写日志前遮蔽令牌、邮箱和长文本，避免调试便利变成敏感信息泄露。
 ```
 
@@ -201,10 +204,10 @@ class OperationLogAspect {
     }
 }
 
-// 说明：@Around 匹配标注 @OperationLog 的业务方法，proceed() 前后记录操作名和耗时，异常路径保留 Throwable；目标对象直接 new 或自调用不会经过该 Spring AOP 通知。
+// 说明：切点匹配 app.service 包内的方法；proceed() 正常返回后打印方法名。示例没有计算耗时，也未处理异常路径。
 ```
 
-切点只表示候选边界，代理必须真正创建且调用要经过代理；同类自调用、`private` 方法和某些异步切换可能绕过切面。真实审计需要区分业务提交成功、业务拒绝和异常失败，并只提取字段白名单；不要在切面中替代授权或吞掉异常。
+切点只表示候选边界，代理必须真正创建且调用要经过代理；同类自调用、`private` 方法和某些异步切换可能绕过切面。`proceed()` 返回时事务是否提交取决于通知顺序，示例输出不证明提交成功。真实审计需要区分业务提交成功、业务拒绝和异常失败，并只提取字段白名单；不要在切面中替代授权或吞掉异常。
 
 ### 采样/异常堆栈：控制噪声但保留诊断
 
@@ -225,7 +228,9 @@ void record(Logger log, boolean sampled, Throwable failure) {
 
 采样规则应按事件类型和关联 ID 可配置，并保留计数指标；不要采样掉支付、权限变更等必须审计的事件。异常堆栈应写入受控日志并设定保留期限，向客户端返回稳定错误码而不是把堆栈直接回显。
 
-## 常用调用标题补齐
+## 其他日志级别示例
+
+以下为独立类片段；复制到工程时导入 SLF4J 类型。`RemoteLookup` 的 `callRemote` 代表已有的远程调用，应由工程实现并声明可能抛出的 `java.util.concurrent.TimeoutException`。日志中的 ID 也必须先按上文规则校验，不能直接记录用户输入。
 
 ### `Logger.debug`：记录可按需开启的调试细节
 
@@ -243,7 +248,7 @@ final class CacheReader {
         return value;
     }
 }
-// 结果：日志事件按级别和字段约定记录，敏感信息不会以原值输出。
+// 此片段直接记录 key；仅限已确认不含敏感信息且已限制长度的内部键。
 ```
 
 输出（DEBUG 开启）：`reading cache key=user:42`，随后记录 `present=true`。
@@ -286,9 +291,13 @@ import org.slf4j.MDC;
 
 final class JobRunner {
     private static final Logger log = LoggerFactory.getLogger(JobRunner.class);
+    private static String safeContextId(String raw) {
+        return raw != null && raw.matches("[A-Za-z0-9._:-]{1,64}") ? raw : "invalid";
+    }
 
     static String run(String traceId, String jobId) {
         String safeJobId = safeContextId(jobId);
+        String previousTraceId = MDC.get("traceId");
         MDC.put("traceId", safeContextId(traceId));
         try {
             log.info("job={} state={}", safeJobId, "started");
@@ -299,7 +308,8 @@ final class JobRunner {
             log.error("job={} state={}", safeJobId, "failed", ex);
             return "failure";
         } finally {
-            MDC.remove("traceId");
+            if (previousTraceId == null) MDC.remove("traceId");
+            else MDC.put("traceId", previousTraceId);
         }
     }
 }
@@ -310,7 +320,7 @@ System.out.println(JobRunner.run("req-8", ""));
 // 输出：failure
 ```
 
-案例中成功路径和失败路径都有稳定返回值，异常仍由日志保留完整堆栈；`MDC` 在两个调用结束后都会清理。框架片段需容器和日志绑定运行，具体输出格式由 Logback 配置决定；不要把这里的 `System.out` 当作生产日志配置。
+案例中成功路径和失败路径都有稳定返回值，异常仍由日志保留完整堆栈；`MDC` 在两个调用结束后都会恢复调用前的值。框架片段需容器和日志绑定运行，具体输出格式由 Logback 配置决定；不要把这里的 `System.out` 当作生产日志配置。
 
 ## 易混点
 

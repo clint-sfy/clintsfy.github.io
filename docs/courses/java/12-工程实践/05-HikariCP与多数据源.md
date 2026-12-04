@@ -190,7 +190,9 @@ System.out.printf("active=%d idle=%d total=%d waiting=%d%n",
 用于在借用期间结束事务并还原应用改变的 JDBC 状态。
 
 ```java
+// 初始：借用的连接 autoCommit=true，调用方拥有事务。
 boolean originalAutoCommit = connection.getAutoCommit();
+if (!originalAutoCommit) throw new SQLException("caller owns transaction");
 boolean ended = false;
 SQLException failure = null;
 try {
@@ -263,7 +265,7 @@ try {
 用于理解为什么当前事务里修改路由键不会安全切换到另一个库。
 
 ```java
-// 本例故意展示错误时机，但仍用finally恢复ThreadLocal。
+// 假设事务管理器进入方法前已从 primary 获取并绑定连接；本例展示错误时机。
 @Transactional(readOnly = true)
 public Account loadAccount(long id) {
     DbRoute previous = DbRouteContext.current();
@@ -289,9 +291,12 @@ public Account loadAccount(long id) {
 用于在写入后保证当前用户马上能读到新状态时选择合适的数据源。
 
 ```sql
--- 初始状态：primary写入账户余额100；replica尚未应用该事务。
+-- 初始状态：primary.account 的 id=7 已存在；两个客户端分别连接主库和副本。
+-- 在 primary 客户端执行：
+START TRANSACTION;
 UPDATE account SET balance = 100 WHERE id = 7;
--- 关键变化：primary提交成功，但复制存在延迟。
+COMMIT;
+-- 提交成功但复制可能延迟；在 replica 客户端执行：
 SELECT balance FROM account WHERE id = 7;
 -- 输出：replica延迟时可能读到旧值；read-your-writes路径在规定窗口读primary。
 ```

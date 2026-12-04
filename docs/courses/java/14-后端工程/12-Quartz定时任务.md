@@ -42,7 +42,7 @@ Cron 表达式通常包含秒、分、时、日、月、星期（可选年），
 
 本文按 Java 17、Spring Boot 4.1.0 与 Spring Framework 7 的项目基线组织示例；直接使用 Quartz 时依赖 `org.quartz-scheduler:quartz:2.x`，由 Spring Boot 集成时通常使用 `org.springframework.boot:spring-boot-starter-quartz:4.1.0` 并让 BOM 管理 Quartz patch 版本。Quartz 2.x 使用 `JobBuilder`、`TriggerBuilder` 和 `CronScheduleBuilder`，旧 Quartz 1.x 常见的构造器/`StatefulJob` 写法不能直接照抄；Boot 4 周边 Servlet 配置使用 `jakarta.*`，也不要和旧 `javax.*` 依赖混用。下文的属性键名来自 Quartz 2.x 配置 API，实际数据库方言和 Spring Boot 绑定方式仍要以锁定的依赖版本为准。
 
-前面的短片段放在声明 `throws Exception` 的方法中，需导入 `org.quartz.*` 与 `java.util.Date`。其中 `CleanupJob` 为后文 Job 示例，`detail` 为 `JobBuilder` 构造的任务，`trigger` 为绑定该任务的触发器；涉及 `scheduler` 时，需要已创建并启动的独立测试调度器，且任务是否已注册会影响返回值。删除、暂停和恢复示例只在隔离调度器中执行。
+下面的短片段放在声明 `throws Exception` 的方法中，需导入 `org.quartz.*` 与 `java.util.Date`。其中 `CleanupJob` 为后文 Job 示例，`detail` 为 `JobBuilder` 构造的任务，`trigger` 为绑定该任务的触发器；涉及 `scheduler` 时，需要已创建并启动的独立测试调度器，且任务是否已注册会影响返回值。删除、暂停和恢复示例只在隔离调度器中执行。
 
 ## 常用用法
 
@@ -324,7 +324,7 @@ public final class RebuildJob implements Job {
 // 作用：用于禁止同一 `JobKey` 的多个实例并发执行，适合非幂等或会竞争同一资源的任务。
 ```
 
-注解的作用范围是同一个 JobKey；使用不同 key、不同调度器或外部进程仍可能并发。它也不替代数据库唯一约束、分布式锁和幂等写入，长任务要配合 misfire 和超时策略评估排队效果。
+注解的作用范围是同一个 JobKey；使用不同 key、独立的调度器集群或外部进程仍可能并发；正确配置的同一 Quartz JDBC 集群会协调其节点。它也不替代数据库唯一约束、分布式锁和幂等写入，长任务要配合 misfire 和超时策略评估排队效果。
 
 ### 持久化表：使用 JDBCJobStore
 
@@ -382,7 +382,8 @@ void executeWithBound(JobExecutionContext context) throws JobExecutionException 
 
 ```java
 import org.quartz.DateBuilder;
-import org.quartz.IntervalUnit;
+import org.quartz.DateBuilder.IntervalUnit;
+import java.util.UUID;
 import org.quartz.SimpleScheduleBuilder;
 import org.quartz.Trigger;
 import org.quartz.TriggerBuilder;
@@ -415,7 +416,7 @@ Trigger delayedRetry(JobExecutionContext context, int attempt) throws Exception 
 
 ```
 
-这里的 `attempt` 从 0 开始，延迟是 `min(baseSeconds * 2^attempt, maxSeconds)`，超过 `maxAttempts` 直接拒绝调度；每次延迟重试都由新的 Trigger 表达，身份包含 JobKey、当前 `fireInstanceId`（缺失时用 UUID）和 attempt，避免并发运行只用 attempt 造成 TriggerKey 冲突。更复杂的死信和跨服务重试应放在业务队列或持久化状态中；每次重试要使用幂等键并区分永久校验失败与暂时依赖失败。
+这里的 `attempt` 从 0 开始，延迟是 `min(baseSeconds * 2^attempt, maxSeconds)`，超过 `maxAttempts` 直接拒绝调度；调用方还需在持久化业务状态或 Trigger 的 JobDataMap 中保存并递增 attempt，重启后读取它；示例只创建一次触发，不会自动传递或递增次数。每次延迟重试都由新的 Trigger 表达，身份包含 JobKey、当前 `fireInstanceId`（缺失时用 UUID）和 attempt，避免并发运行只用 attempt 造成 TriggerKey 冲突。更复杂的死信和跨服务重试应放在业务队列或持久化状态中；每次重试要使用幂等键并区分永久校验失败与暂时依赖失败。
 
 ### ScheduledExecutorService：轻量内存调度对照
 
@@ -434,7 +435,7 @@ try {
 } finally {
     scheduler.shutdown();
 }
-// 说明：ScheduledExecutorService 以进程内存保存任务，示例 initialDelay 与 period 只在当前 JVM 存活时有效；重启后不会恢复 task key、历史触发或 misfire 状态。
+// 说明：ScheduledExecutorService 以进程内存保存任务，示例的单次延迟只在当前 JVM 存活时有效；重启后不会恢复 task key、历史触发或 misfire 状态。
 ```
 
 `ScheduledExecutorService` 的任务状态只在当前 JVM 内存中，进程重启会丢失计划，周期任务抛出未捕获异常后还可能停止后续执行。单机清理、短延迟和测试可选它；需要 Cron 日历、暂停恢复、持久化和多节点协调时应选择 Quartz 或其他持久调度系统。
@@ -482,7 +483,7 @@ void schedule(Scheduler scheduler) throws Exception {
 - Quartz Cron 是六字段语法，秒在最前面，和 Unix 五字段表达式不同；时区必须显式验证。
 - misfire 处理错过的触发，失败重试处理执行结果；两者不是同一个重试机制。
 - `pauseJob` 不会中断已运行实例，`resumeJob` 后是否补跑取决于 Trigger 的 misfire 策略。
-- `@DisallowConcurrentExecution` 只约束同一 JobKey，不是跨节点、跨 key 的全局锁。
+- `@DisallowConcurrentExecution` 只约束同一调度器或正确配置的同一集群中的同一 JobKey，不是跨集群、跨 key 的全局锁。
 - JDBCJobStore 保存调度状态，但不会自动把业务写库和 Job 执行绑定为一个事务。
 - `ScheduledExecutorService` 轻量且只在当前进程内存中，Quartz 才提供持久化、Cron、misfire 和集群协调能力。
 

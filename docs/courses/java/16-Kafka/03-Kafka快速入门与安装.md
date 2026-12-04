@@ -54,7 +54,12 @@ docker exec kafka-lab /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhos
             <version>4.1.2</version>
         </dependency>
     </dependencies>
+    <build><plugins><plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.13.0</version>
+    </plugin></plugins></build>
 </project>
 ```
 
-在项目根目录运行 `mvn compile` 检查依赖和 JDK。后续每个纯 Java 代码块都是完整类：启动 Broker 后从 IDE 的 `main` 运行。若 Java 客户端连不上，先确认 `docker ps` 中容器在运行、宿主机 `9092` 未被占用，再查 Broker 返回的 `advertised.listeners` 地址。学完后可运行 `docker stop kafka-lab` 停止这个实验容器，保留其数据以便下次继续。
+固定编译插件以确保 `maven.compiler.release` 生效；运行 `mvn -version` 确认 Maven 使用 JDK 20，再在项目根目录运行 `mvn compile` 检查依赖和 JDK。后续每个纯 Java 代码块都是完整类：启动 Broker 后从 IDE 的 `main` 运行。若 Java 客户端连不上，先确认 `docker ps` 中容器在运行、宿主机 `9092` 未被占用，再查 Broker 返回的 `advertised.listeners` 地址。学完后可运行 `docker stop kafka-lab` 停止这个实验容器，保留其数据以便下次继续。

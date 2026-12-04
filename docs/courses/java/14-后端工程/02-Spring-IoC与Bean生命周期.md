@@ -101,7 +101,7 @@ class ClientConfiguration {
 }
 
 System.out.println(new ClientConfiguration().endpoint());
-// 输出：https:api.example.test
+// 输出：https://api.example.test
 ```
 
 `@Bean` 方法可以声明参数，容器会按类型注入依赖；在 `@Configuration` 类中方法调用还会由配置类增强代理协调 Bean 复用。普通组件类里的直接方法调用不应被误认为容器查找。
@@ -335,7 +335,9 @@ try (var context = new AnnotationConfigApplicationContext(PrimaryConfiguration.c
 
 `@Primary` 只影响容器按类型选择：上例既验证 `getBean(Notifier.class)` 的解析，也验证构造器参数选择。直接 `new` 某个实现会绕过 Spring 候选解析，不能证明 `@Primary` 生效；它也不会改变 Bean 名称或覆盖显式限定符。
 
-## 常用调用标题补齐
+## 更多容器配置示例
+
+下面是分别放入 Spring Boot 应用的片段，省略 import；同名配置类或启动类应各自使用独立工程。除了 Spring Boot 的基础依赖，Servlet Filter 示例需要 Web starter，缓存示例需要缓存支持，Redis 示例需要 Spring Data Redis。运行时还需提供各片段提到的 Bean、配置文件或外部服务；仅复制片段不会自动创建这些依赖。
 
 ### `@Autowired`：旧代码的按类型注入
 
@@ -371,7 +373,7 @@ class UploadLimits {
         this.maxBytes = maxBytes;
     }
     boolean accepts(long size) {
-        return size <= maxBytes;
+        return size >= 0 && size <= maxBytes;
     }
 }
 ```
@@ -420,7 +422,7 @@ public class DemoApplication {
 
 ### `FilterRegistrationBean`：以 Bean 方式注册 Servlet Filter
 
-`FilterRegistrationBean` 用于非 Spring Security 的 Servlet Filter；安全链内的过滤器应由 `SecurityFilterChain` 排序。
+`FilterRegistrationBean` 用于非 Spring Security 的 Servlet Filter；安全链内的过滤器应由 `SecurityFilterChain` 排序。示例假设工程已定义实现 `jakarta.servlet.Filter` 的 `RequestIdFilter`。
 
 ```java
 // 作用：通过 FilterRegistrationBean 以 Bean 方式注册 Servlet Filter。
@@ -441,7 +443,7 @@ class FilterConfiguration {
 
 ### `FilterRegistrationBean.addUrlPatterns`：限制 Filter 映射
 
-`addUrlPatterns` 接收 Servlet URL pattern，不是 Spring MVC 的 Ant 路径规则。
+`addUrlPatterns` 接收 Servlet URL pattern，不是 Spring MVC 的 Ant 路径规则。此片段是配置类中的方法，需提供实现 `jakarta.servlet.Filter` 的 `RequestIdFilter`；它与上一节是两种独立的注册示例，不要在同一应用重复注册。
 
 ```java
 // 作用：通过 FilterRegistrationBean.addUrlPatterns 限制 Filter 映射。
@@ -481,7 +483,7 @@ class CacheConfiguration {
 
 ### `@PropertySource`：引入额外 properties 资源
 
-`@PropertySource` 适合补充 `.properties` 文件；它不直接支持 YAML，也不应覆盖 Boot 的常规配置约定。
+`@PropertySource` 适合补充 `.properties` 文件；它不直接支持 YAML，也不应覆盖 Boot 的常规配置约定。先在 `src/main/resources` 创建 `generator.properties`（可为空）；文件缺失时默认会启动失败，不能依靠属性默认值跳过缺失文件。
 
 ```java
 // 作用：通过 @PropertySource 引入额外 properties 资源。

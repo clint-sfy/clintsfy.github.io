@@ -96,7 +96,7 @@ System.out.println(hasPort);
 // 说明：这段 application.yml 文本声明 server.port=8080、client.timeout=2s；这里只用 contains 验证文本，未启动 Spring，因此没有加载 Environment 或绑定配置。
 ```
 
-实际项目把上面的内容保存为 `application.yml`，再用 profile 文件或环境变量覆盖差异项。YAML 缩进属于语法，键名统一使用小写短横线可减少绑定歧义；不要把令牌直接提交到仓库。
+实际项目把上面的内容保存为 `application.yml`，再用 profile 文件或环境变量覆盖差异项。下一节属性类型使用 `client.timeout-seconds: 2`，与此处的 `client.timeout: 2s` 是不同键；若要绑定后者，应将属性改成 `Duration timeout` 并相应调整校验。YAML 缩进属于语法，键名统一使用小写短横线可减少绑定歧义；不要把令牌直接提交到仓库。
 
 ### `@ConfigurationProperties`：实现类型安全绑定
 

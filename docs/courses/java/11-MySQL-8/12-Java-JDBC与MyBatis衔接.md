@@ -45,7 +45,7 @@ try (java.sql.Connection connection = java.sql.DriverManager.getConnection(
 ```java
 // 初始：方法参数java.sql.Connection connection，users基础行id=1已存在。
 try (java.sql.PreparedStatement statement = connection.prepareStatement(
-        "SELECT id,name FROM learning_lab.users WHERE id=?")) {
+        "SELECT id,username FROM learning_lab.users WHERE id=?")) {
     statement.setLong(1,1L);
     try (java.sql.ResultSet result = statement.executeQuery()) {
         if (result.next()) System.out.println(result.getLong("id"));
@@ -116,7 +116,7 @@ try (org.apache.ibatis.session.SqlSession session = sessionFactory.openSession(
 
 ```sql
 -- 初始：orders基础数据101/用户1/25，users中用户1已存在。
-SELECT o.id AS order_id,u.id AS user_id,u.name AS user_name,o.amount
+SELECT o.id AS order_id,u.id AS user_id,u.username AS user_name,o.amount
 FROM learning_lab.orders o JOIN learning_lab.users u ON u.id=o.user_id
 WHERE o.id=101;
 -- 关键变化：用显式别名避免两列id冲突，一次查询返回关联字段。

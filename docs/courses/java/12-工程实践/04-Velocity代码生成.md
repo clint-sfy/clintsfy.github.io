@@ -200,7 +200,7 @@ public class GenerateModelDemo {
         StringWriter writer = new StringWriter();
         // template 从 engine 的受信任目录加载；merge 只把渲染结果写入 writer。
         template.merge(context, writer);
-        System.out.println(writer.toString().replace(System.lineSeparator(), " ").trim());
+        System.out.println(writer.toString().replaceAll("\\s+", " ").trim());
 // 输出：package example.user; public record UserView(long id, String name) {}
     }
 }

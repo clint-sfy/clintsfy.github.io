@@ -302,7 +302,9 @@ void inspect(HttpServletRequest request, HttpServletResponse response) throws Ex
 
 `getWriter` 或 `getOutputStream` 的选择应与响应体类型一致；flush、缓冲区溢出或容器提交后，状态码和头部可能不能再改。异步 Servlet 场景还要使用异步上下文并保证超时、取消和资源释放。
 
-## 常用调用标题补齐
+## 常见映射与 Servlet 配置
+
+以下片段分别放入 Spring Boot Web 工程，省略 import；方法片段应放在配置类或相应的组件中。同名控制器示例分别使用，避免映射冲突。HTTP 结果需要启动容器并发送请求才能观察，片段中的输出是预期而非执行记录。
 
 ### `@PostMapping`：接收创建命令
 
@@ -343,7 +345,7 @@ class ProfileController {
 }
 ```
 
-输出：对同一 ID 重复提交同一请求体，得到相同资源状态。
+输出：对同一 ID 重复提交同一请求体，返回相同表示；示例没有持久化，不能据此证明实际资源已经更新。
 
 ### `@DeleteMapping`：处理删除命令
 
@@ -488,7 +490,7 @@ final class RequestIdFilter implements Filter {
 
 ### `InterceptorRegistry.addInterceptor`：注册 MVC 拦截器
 
-`addInterceptor` 注册的是 Handler 拦截器，不会覆盖在 Servlet 层就终止的请求。
+`addInterceptor` 注册的是 Handler 拦截器，不会覆盖在 Servlet 层就终止的请求。这里的 `LocaleInterceptor` 是工程中需自行提供的 `HandlerInterceptor` 实现，注册本身不定义它的行为。
 
 ```java
 // 作用：通过 InterceptorRegistry.addInterceptor 注册 MVC 拦截器。
@@ -544,7 +546,7 @@ CorsConfiguration apiCors() {
 }
 ```
 
-输出：只允许 `https://app.example.com` 按列出的方法跨域访问。
+效果：这只创建规则对象；还需将它注册到 URL 对应的 CORS 配置源，并接入 MVC 或 Security 过滤链，浏览器预检才会应用这些限制。
 
 ### `UrlBasedCorsConfigurationSource.registerCorsConfiguration`：按 URL 注册 CORS
 
@@ -565,7 +567,7 @@ UrlBasedCorsConfigurationSource corsSource(CorsConfiguration apiCors) {
 }
 ```
 
-输出：`/api/**` 和 `/docs/**` 分别使用各自的 CORS 规则。
+效果：配置源中分别保存 `/api/**` 和 `/docs/**` 的规则；还要将配置源接入 CORS 处理链，才能在请求中生效。`docs` 规则未显式设置允许的方法和请求头，实际预检行为需按需求配置并测试。
 
 ### `CorsFilter`：在 Servlet 链前置处理 CORS
 
@@ -628,7 +630,7 @@ void requireApiKey(HttpServletRequest request,
 
 ### `ServletInputStream`：适配 Servlet 请求体字节流
 
-`ServletInputStream` 是容器管理的请求体入口；要重复读取时应缓存有限字节，并正确实现非阻塞状态。
+`ServletInputStream` 是容器管理的请求体入口；要重复读取时应缓存有限字节。下面只支持阻塞读取，明确拒绝非阻塞监听器；若应用需要异步非阻塞读取，必须完整实现相应的回调和状态约定。
 
 ```java
 // 作用：通过 ServletInputStream 适配 Servlet 请求体字节流。
@@ -641,7 +643,9 @@ final class ByteArrayServletInputStream extends ServletInputStream {
     public int read() { return delegate.read(); }
     public boolean isFinished() { return delegate.available() == 0; }
     public boolean isReady() { return true; }
-    public void setReadListener(ReadListener listener) {}
+    public void setReadListener(ReadListener listener) {
+        throw new UnsupportedOperationException("blocking reads only");
+    }
 }
 ```
 

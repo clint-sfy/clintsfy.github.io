@@ -36,16 +36,16 @@ description: 使用 Hutool JSONUtil 完成 JSON 字符串、JavaBean、Map、数
 本页示例依赖 `hutool-all`，项目接入时以自己的依赖管理和版本策略为准：
 
 ```xml
-<!-- 说明：dependency 是本段配置的具体入口 -->
 <dependency>
     <groupId>cn.hutool</groupId>
     <artifactId>hutool-all</artifactId>
     <version>5.8.38</version>
 </dependency>
-<!-- 结果：dependency 配置由 MyBatis 加载 -->
 ```
 
 ## 常用用法
+
+本页的短片段可在 JDK 17 或更高版本的 `jshell` 中逐块运行：先输入 import，再输入其他语句；切换示例可用 `/reset`。完整类则按类名保存为 `.java` 文件后编译运行。
 
 ### `JSONUtil.toJsonStr`：对象转 JSON 字符串
 
@@ -61,7 +61,6 @@ user.put("name", "Ann");
 user.put("age", 18);
 String json = JSONUtil.toJsonStr(user);
 // 返回：JSONUtil.toJsonStr(user) 将 {name=Ann, age=18} 序列化为 {"name":"Ann","age":18}。
-// 作用：需要把 JavaBean、集合或 Map 序列化为 JSON 字符串时使用该方法，同时要明确字段可见性、null 和日期配置等协议边界。
 System.out.println(json);
 // 输出：{"name":"Ann","age":18}
 ```
@@ -75,7 +74,6 @@ import cn.hutool.json.JSONUtil;
 
 var object = JSONUtil.parseObj("{\"name\":\"Ann\",\"age\":18}");
 // 返回：parseObj 创建包含 name="Ann" 和 age=18 的动态 JSON 对象。
-// 作用：适合少量字段读取或先观察结构。
 String name = object.getStr("name");
 // 返回：object.getStr("name") 从 JSON 对象读取字符串 Ann，name 为 "Ann"。
 System.out.println(name + ", " + object.getInt("age"));
@@ -91,7 +89,6 @@ import cn.hutool.json.JSONUtil;
 
 var array = JSONUtil.parseArray("[{\"name\":\"Ann\"},{\"name\":\"Bo\"}]");
 // 返回：parseArray 创建 2 个对象元素的 JSONArray，索引 0 的 name 为 "Ann"。
-// 作用：输入根节点必须是数组。
 System.out.println(array.size() + ", " + array.getJSONObject(0).getStr("name"));
 // 输出：2, Ann
 ```
@@ -110,7 +107,6 @@ class User {
 
 User user = JSONUtil.toBean("{\"name\":\"Ann\",\"age\":18}", User.class);
 // 返回：toBean 按 User.class 映射出 user.name="Ann"、user.age=18。
-// 作用：把一个 JSON 对象映射为明确的 Bean，目标类应有可写属性或符合映射要求的构造方式。
 System.out.println(user.name + ", " + user.age);
 // 输出：Ann, 18
 ```
@@ -130,7 +126,6 @@ class User {
 var array = JSONUtil.parseArray("[{\"name\":\"Ann\"}]");
 List<User> users = JSONUtil.toList(array, User.class);
 // 返回：toList 把 JSONArray 的一个对象转换为 List<User>，users.get(0).name 为 "Ann"。
-// 作用：显式传入元素类型，避免只得到原始 List。
 System.out.println(users.get(0).name);
 // 输出：Ann
 ```
@@ -145,7 +140,6 @@ import cn.hutool.json.JSONUtil;
 
 JSON parsed = JSONUtil.parse("[1, 2]");
 // 返回：JSONUtil.parse("[1, 2]") 根据数组根节点创建 JSONArray，parsed 的运行时类型为 JSONArray。
-// 作用：返回更宽的 JSON 抽象，适合根节点形状暂时不确定的场景。
 System.out.println(parsed.getClass().getSimpleName());
 // 输出：JSONArray
 ```
@@ -165,7 +159,6 @@ class User {
 
 TypeReference<Map<String, List<User>>> type =
     new TypeReference<Map<String, List<User>>>() {};
-    // 作用：Class<T> 无法表达 Map<String, List<User>> 等嵌套参数时，使用 TypeReference 捕获完整泛型结构。
 System.out.println(type.getType().getTypeName().contains("java.util.List"));
 // 输出：true
 ```
@@ -188,7 +181,6 @@ String json = "{\"admins\":[{\"name\":\"Ann\"}]}";
 Map<String, List<User>> grouped = JSONUtil.toBean(
     json, new TypeReference<Map<String, List<User>>>() {}, false);
     // 返回：toBean 将 admins 数组转换为一项 List<User>，grouped.get("admins").get(0).name 为 "Ann"。
-    // 作用：目标类型包含多层泛型时，把 TypeReference 和 JSON 文本交给 toBean，并显式选择是否忽略转换错误。
 System.out.println(grouped.get("admins").get(0).name);
 // 输出：Ann
 ```
@@ -208,7 +200,6 @@ User source = new User();
 source.name = "Ann";
 String json = JSONUtil.toJsonStr(source);
 // 返回：JSONUtil.toJsonStr(source) 把 source.name="Ann" 序列化为 {"name":"Ann"}。
-// 作用：需要按 JSON 字段语义复制对象时，先用 toJsonStr 生成中间文本；它可能丢失未序列化字段，因此不是通用深复制保证。
 System.out.println(json);
 // 输出：{"name":"Ann"}
 ```
@@ -229,7 +220,6 @@ source.name = "Ann";
 String json = "{\"name\":\"Ann\"}";
 User copy = JSONUtil.toBean(json, User.class);
 // 返回：JSONUtil.toBean(json, User.class) 创建独立 User，copy.name="Ann" 且 copy != source。
-// 作用：已有中间 JSON 时使用 toBean 创建新的目标实例；复制前要评估字段丢失、日期格式和嵌套引用语义。
 System.out.println(copy.name + ", same=" + (source == copy));
 // 输出：Ann, same=false
 ```
@@ -245,7 +235,6 @@ import java.util.Date;
 
 JSONConfig config = JSONConfig.create().setDateFormat("yyyy-MM-dd HH:mm:ss");
 // 返回：setDateFormat 保存日期格式 "yyyy-MM-dd HH:mm:ss"，config.getDateFormat() 返回同一文本。
-// 作用：日期格式、时区和类型转换必须由项目协议明确约定。
 String json = JSONUtil.toJsonStr(java.util.Map.of("date", new Date(0)), config);
 System.out.println(config.getDateFormat());
 // 输出：yyyy-MM-dd HH:mm:ss
@@ -263,14 +252,13 @@ import java.util.Map;
 String pretty = JSONUtil.toJsonPrettyStr(Map.of("name", "Ann"));
 // 输入：pretty 的初始值为 JSONUtil.toJsonPrettyStr(Map.of("name", "Ann"))。
 // 返回：toJsonPrettyStr 生成带换行缩进的 JSON 文本，pretty.contains("\\n") 为 true。
-// 作用：通过 JSONUtil.toJsonPrettyStr 输出缩进 JSON。
 System.out.println(pretty.contains("\n"));
 // 输出：true
 ```
 
 ### `JSONUtil.readJSON`：从文件读取 JSON
 
-快捷读取仍需自行处理文件不存在、文件大小、权限、字符集和异常；不应把本地文件内容直接当作可信输入。
+先在当前工作目录创建 UTF-8 文件 `user.json`，内容为 `{"name":"Ann"}`。快捷读取仍需处理文件不存在、文件大小、权限和异常；不应把文件内容直接当作可信输入。
 
 ```java
 import cn.hutool.json.JSON;
@@ -281,7 +269,6 @@ import java.nio.charset.StandardCharsets;
 JSON json = JSONUtil.readJSON(new File("user.json"), StandardCharsets.UTF_8);
 // 输入：json 的初始值为 JSONUtil.readJSON(new File("user.json"), StandardCharsets.UTF_8)。
 // 返回：readJSON 从 user.json 按 UTF-8 读取并构造 JSON 对象，文件存在时 json 非 null。
-// 作用：通过 JSONUtil.readJSON 从文件读取 JSON。
 System.out.println(json != null);
 // 输出：true
 ```
@@ -296,7 +283,6 @@ import cn.hutool.json.JSONUtil;
 var object = JSONUtil.parseObj("{\"profile\":{\"name\":\"Ann\"}}");
 // 输入：object 的初始值为 JSONUtil.parseObj("{\"profile\":{\"name\":\"Ann\"}}")。
 // 返回：parseObj 创建含 profile.name="Ann" 的动态对象。
-// 作用：通过 JSONUtil.parseObj 从动态对象读取嵌套结构。
 String name = object.getJSONObject("profile").getStr("name");
 // 返回：getJSONObject("profile").getStr("name") 读取嵌套字段，name 为 "Ann"。
 System.out.println(name);
@@ -314,7 +300,6 @@ import java.util.List;
 List<Integer> values = JSONUtil.toList(JSONUtil.parseArray("[1, 2, 3]"), Integer.class);
 // 输入：values 的初始值为 JSONUtil.toList(JSONUtil.parseArray("[1, 2, 3]"), Integer.class)。
 // 返回：toList 按 Integer.class 转换数组 [1, 2, 3]，values 为 [1, 2, 3]。
-// 作用：通过 JSONUtil.toList 读取标量列表。
 System.out.println(values);
 // 输出：[1, 2, 3]
 ```

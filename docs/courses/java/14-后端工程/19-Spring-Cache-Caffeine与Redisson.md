@@ -18,7 +18,7 @@ description: 区分缓存抽象、本地缓存与分布式协调，明确两级�
 
 Spring Cache 是方法调用缓存的抽象，不规定存储、TTL 或一致性。Caffeine 是进程内缓存，读取快但各实例独立。Redisson 提供 Redis 客户端与分布式对象，锁可以协调参与者，却不替代数据库约束或事务。两级缓存通常为 L1 Caffeine/L2 Redis；数据库仍是事实源，缓存允许的陈旧时间必须业务明确。
 
-本文采用 JDK 20、Spring Boot 3.4 / Framework 6.2、Caffeine 3.x、Redisson 3.x。依赖 cache starter、`com.github.ben-manes.caffeine:caffeine`；Redisson 为可选依赖，Spring 集成模块要匹配 Framework/Spring Data 版本，不能只看 Redisson 主版本。参考 [Spring 缓存注解](https://docs.spring.io/spring-framework/reference/integration/cache/annotations.html)、[Caffeine eviction](https://github.com/ben-manes/caffeine/wiki/Eviction)、[refresh](https://github.com/ben-manes/caffeine/wiki/Refresh)、[Redisson 锁](https://redisson.pro/docs/data-and-services/locks-and-synchronizers/)。本篇负责框架选型与两级缓存的工程取舍：单实例短期热点优先 Caffeine，多实例共享值选择 Redis provider，协作互斥另选 Redisson。命令与算法事实统一查[缓存故障与一致性](../15-Redis/09-缓存穿透击穿雪崩与一致性)、[锁租约与 fencing](../15-Redis/11-分布式锁租约与Fencing-Token)；注解/provider 细节统一查[Spring Cache](../15-Redis/12-Spring-Cache与缓存抽象)、[RedisTemplate 与连接](../15-Redis/13-RedisTemplate序列化与连接管理)。
+本文采用 JDK 20、Spring Boot 3.4 / Framework 6.2、Caffeine 3.x、Redisson 3.x。依赖 cache starter、`com.github.ben-manes.caffeine:caffeine`；以下代码块分别放在 JUnit 测试方法内，断言需要 `spring-boot-starter-test` 测试依赖；Redisson 为可选依赖，Spring 集成模块要匹配 Framework/Spring Data 版本，不能只看 Redisson 主版本。参考 [Spring 缓存注解](https://docs.spring.io/spring-framework/reference/integration/cache/annotations.html)、[Caffeine eviction](https://github.com/ben-manes/caffeine/wiki/Eviction)、[refresh](https://github.com/ben-manes/caffeine/wiki/Refresh)、[Redisson 锁](https://redisson.pro/docs/data-and-services/locks-and-synchronizers/)。本篇负责框架选型与两级缓存的工程取舍：单实例短期热点优先 Caffeine，多实例共享值选择 Redis provider，协作互斥另选 Redisson。命令与算法事实统一查[缓存故障与一致性](../15-Redis/09-缓存穿透击穿雪崩与一致性)、[锁租约与 fencing](../15-Redis/11-分布式锁租约与Fencing-Token)；注解/provider 细节统一查[Spring Cache](../15-Redis/12-Spring-Cache与缓存抽象)、[RedisTemplate 与连接](../15-Redis/13-RedisTemplate序列化与连接管理)。
 
 缓存键应包含租户、业务标识、数据版本等隔离维度，不能只用 id。更新一般先提交数据库，再使缓存失效；“数据库+Redis+每个 L1”不是一个原子事务，消息丢失或并发读回填仍可能旧值复活。用 TTL 限制陈旧窗口、版本比较/事件重试和修复任务达成最终一致性；要求强一致的数据直接读事实数据库。两次删除、普通 Pub/Sub 或锁都不能单独证明无陈旧。
 
@@ -43,7 +43,7 @@ org.junit.jupiter.api.Assertions.assertEquals(1L, cache.stats().hitCount());
 // 结果：确定的立即读取命中一次；过期测试应用受控 Ticker，不用 sleep。
 ```
 
-maximumSize 是条目数，不是精确内存上限；大对象可使用 maximumWeight/weigher，仍需测真实内存。expireAfterAccess 按访问续期可能让热旧值长期存在；expireAfterWrite 提供写后陈旧上限。过期后的可见性和物理清理由库机制处理，estimatedSize 不代表即时清理完毕。统计用于命中/驱逐/加载失败诊断，不能把高命中率当一致性证明。
+maximumSize 是条目数，不是精确内存上限；大对象可使用 maximumWeight/weigher，仍需测真实内存。expireAfterAccess 按访问续期可能让热旧值长期存在；expireAfterWrite 限制自最近一次缓存写入起的存活时间；刷新或回填会重置计时，数据源本身若返回旧值则不能据此保证数据新鲜度。过期后的可见性和物理清理由库机制处理，estimatedSize 不代表即时清理完毕。统计用于命中/驱逐/加载失败诊断，不能把高命中率当一致性证明。
 
 ### `LoadingCache.refresh`：刷新时保留旧值
 

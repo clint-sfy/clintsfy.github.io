@@ -22,6 +22,37 @@ description: 用 Maven 管理依赖与生命周期，使用 JUnit 和日志建�
 
 Maven 坐标由 groupId、artifactId、version 组成，依赖树和 dependencyManagement 用来治理版本；生命周期阶段通常经历 validate、compile、test、package、verify、install。测试应隔离时间、网络和数据库，优先验证公开行为。JUnit 5 的 `@Test`、`@ParameterizedTest`、`assertThrows` 和扩展机制覆盖主要场景。日志用 SLF4J API，避免字符串拼接和敏感信息，使用请求 ID、级别与结构化参数。
 
+## 动手准备：建立最小测试项目
+
+安装 JDK 17 和 Maven 3.8.6 或更高版本，在一个新目录中保存下面的 `pom.xml`，再创建 `src/test/java` 目录。这里固定依赖与插件版本，便于复现；其他项目应按照自己的版本管理策略升级。
+
+```xml
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>example</groupId>
+  <artifactId>java-notes-demo</artifactId>
+  <version>1.0-SNAPSHOT</version>
+  <properties>
+    <maven.compiler.release>17</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId>
+      <version>5.10.2</version><scope>test</scope>
+    </dependency>
+  </dependencies>
+  <build><plugins>
+    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version></plugin>
+    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId><version>3.2.5</version></plugin>
+  </plugins></build>
+</project>
+```
+
+把下面的 `PriceTest` 和 `ParseTest` 分别保存为同名 `.java` 文件，放入 `src/test/java`，在 `pom.xml` 所在目录执行 `mvn test`。预期两项测试通过，末尾显示 `BUILD SUCCESS`。后文 SLF4J 与 Jakarta 注解片段需要额外依赖及相应运行环境，不能直接由这个最小配置运行。
+
 ## 常用用法
 
 ### Maven 生命周期：运行测试与工程校验
@@ -34,7 +65,7 @@ mvn verify
 # 输出：构建成功时显示 BUILD SUCCESS；失败时返回非零退出码。
 ```
 
-`verify` 会依次执行它之前的生命周期阶段，包括 `test`；单独运行 `test` 便于先检查单元测试。成功时 Maven 输出 `BUILD SUCCESS`，失败时返回非零退出码。
+`verify` 会依次执行它之前的生命周期阶段，包括 `test`；单独运行 `test` 便于先检查单元测试。集成测试只有在配置相应插件和测试后才会执行，`verify` 本身不会自动创建集成检查。成功时 Maven 输出 `BUILD SUCCESS`，失败时返回非零退出码。
 
 ### `@Test`：声明单元测试
 

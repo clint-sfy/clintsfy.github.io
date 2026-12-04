@@ -131,10 +131,10 @@ SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
 
 System.out.println("policy=" + SessionCreationPolicy.STATELESS);
 // 输出：policy=STATELESS
-// 说明：名为 securityFilterChain 的 Bean 把 /public/** 放行、其余请求要求认证，并将会话设为 STATELESS；直接调用方法未让 Servlet 容器应用该链。
+// 说明：apiSecurity 放行 /health 和 /login，其余请求要求认证，并将会话设为 STATELESS；片段本身未配置 Bearer 认证器。
 ```
 
-过滤链只负责安全管道配置；登录凭据的业务校验、令牌签发和用户查询仍由认证服务负责。不要因为启用了 `STATELESS` 就把 refresh token 或撤销策略省略掉。
+此过滤链没有配置 Bearer token 认证，受保护请求不会仅凭携带 JWT 自动登录；需另行配置资源服务器的 JWT 验签器、issuer/audience 和撤销检查，并用请求测试验证。只有确认所有受该链保护的端点不依赖浏览器自动携带的 cookie 等凭据后，才按此示例关闭 CSRF。登录凭据的业务校验、令牌签发和用户查询仍由认证服务负责。不要因为启用了 `STATELESS` 就把 refresh token 或撤销策略省略掉。
 
 ### authorizeHttpRequests：表达 URL 授权规则
 
@@ -151,7 +151,7 @@ void configure(HttpSecurity http) throws Exception {
     System.out.println("/admin requires ROLE_ADMIN");
 // 输出：/admin requires ROLE_ADMIN
 }
-// 说明：/login permitAll，/admin/** 要求 ROLE_ADMIN，anyRequest 只要求已认证；规则按声明顺序匹配，所以兜底通配规则放最后。
+// 说明：/reports/** 要求 report:read，/admin/** 要求 ROLE_ADMIN，其他请求要求已认证；规则按声明顺序匹配。
 ```
 
 `hasRole("ADMIN")` 默认按 `ROLE_` 前缀匹配，而 `hasAuthority("report:read")` 使用完整权限名。规则顺序、通配符和默认分支应通过请求级测试固定，避免先写宽泛规则导致后续窄规则永远不可达。
@@ -315,7 +315,9 @@ System.out.println(request != null ? "scope=report:read" : "missing");
 
 测试应覆盖过期 token、错误 audience、撤销后的 `jti`、无权限角色以及跨用户资源访问。只测 Controller 返回 200 不能证明过滤链和方法授权真实生效。
 
-## 常用调用标题补齐
+## 其他安全配置示例
+
+以下为分别放入应用的配置类或方法片段，省略 import；JWT 方法使用上文指定版本，需在相应类型中提供依赖并由框架实际调用。
 
 ### `@EnableMethodSecurity`：启用方法级授权
 
@@ -359,15 +361,16 @@ String claimName() { return "userId"; }
 
 ### `Jwts.parser`：构建 JWT 解析验证器
 
-`Jwts.parser` 属于旧版 JJWT API；维护旧项目时必须先配置验签密钥，不能只 Base64 解码 payload。
+此片段使用 JJWT 0.9.1 的 `Jwts.parser()` 链；0.12.x 也有同名入口，但后续 API 不同。维护旧项目时必须先配置验签密钥，不能只 Base64 解码 payload。
 
 ```java
 // 作用：通过 Jwts.parser 构建 JWT 解析验证器。
 // 结果：签名正确时返回 `Claims`；签名错误或过期时抛出 JWT 异常。
 Claims parseLegacy(String token, String secret) {
     Objects.requireNonNull(token, "token");
+    byte[] signingKey = java.util.Base64.getUrlDecoder().decode(secret);
     return Jwts.parser()
-        .setSigningKey(secret)
+        .setSigningKey(signingKey)
         .parseClaimsJws(token)
         .getBody();
 }

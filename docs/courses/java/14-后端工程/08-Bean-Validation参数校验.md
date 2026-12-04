@@ -33,7 +33,7 @@ description: 速查 Bean Validation 约束、级联、分组、方法参数、�
 
 ### 白话解释与边界
 
-Bean Validation 只回答“输入是否满足声明的格式和规则”，不负责把 JSON 文本转换成 DTO，也不负责认证授权。典型链路是消息转换器先创建对象 → Validation 检查字段、嵌套对象和方法参数 → Security 检查主体权限 → 服务层执行业务规则。转换失败通常是 400 的格式错误，校验失败是字段错误，授权失败是 401/403；应分别记录和响应。
+Bean Validation 只回答“输入是否满足声明的格式和规则”，不负责把 JSON 文本转换成 DTO，也不负责认证授权。典型 Servlet 链路先由 Security 过滤器完成认证和 URL 授权，再由 MVC 消息转换器创建对象并触发参数校验；进入服务层时还可能执行方法授权和业务规则。具体顺序取决于配置和授权位置。转换失败通常是 400 的格式错误，校验失败是字段错误，授权失败是 401/403；应分别记录和响应。
 
 约束注解适合可复用、确定性的输入规则；跨字段、依赖数据库或依赖当前用户的规则要放到领域服务或授权策略中。校验器不要读取请求中的角色并自行放行，也不要把密码、token 等敏感值放进违反约束的消息中。Spring Boot 4 / Spring Framework 7 使用 `jakarta.validation.*`；旧项目仍需以依赖版本为准，不能混用 `javax.validation.*` 与 `jakarta.validation.*`。
 
@@ -50,7 +50,7 @@ record CreateNote(@NotBlank String title) {}
 
 System.out.println(new CreateNote("hello").title());
 // 输出：hello
-// 说明：name 为 null、"" 或 "   " 时 @NotBlank 产生约束违规；"Alice" 通过。直接 new DTO 不会自动校验，需 MVC 的 @Valid 或 Validator。
+// 说明：title 为 null、"" 或 "   " 时 @NotBlank 产生约束违规；"hello" 通过。直接 new DTO 不会自动校验，需 MVC 的 @Valid 或 Validator。
 ```
 
 约束只在验证器被触发时生效；直接调用 record 构造器不会自动抛出校验异常。
@@ -66,7 +66,7 @@ record NoteBody(@Size(min = 1, max = 200) String body) {}
 // 输入：body 初始值为 "text"，字符长度为 4。
 System.out.println(new NoteBody("text").body().length());
 // 输出：4
-// 说明：@Size(min=2, max=20) 按字符序列长度检查 nickname，长度 1 或 21 失败；null 是否允许由 @NotNull/@NotBlank 另行决定。
+// 说明：@Size(min=1, max=200) 检查 body 的字符序列长度；null 是否允许由 @NotNull/@NotBlank 另行决定。
 ```
 
 `@Size` 不拒绝 null，需要非空契约时应叠加相应约束；它也不替代格式或权限检查。
@@ -80,6 +80,7 @@ import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 
+@org.springframework.web.bind.annotation.RestController
 class NoteController {
     @PostMapping("/notes")
     String create(@Valid @RequestBody CreateNote request) {
@@ -106,7 +107,7 @@ interface OnCreate {}
 class CreateNoteService {}
 System.out.println(CreateNoteService.class.isAnnotationPresent(Validated.class));
 // 输出：true
-// 说明：@Validated(Update.class) 只执行 Update 组及其继承组约束；控制器必须由 Spring 管理，直接 new 后调用不会通过方法校验代理。
+// 说明：@Validated(OnCreate.class) 选择 OnCreate 组及其继承组；此处只检查注解存在，并未执行校验。
 ```
 
 方法参数校验需要在对应 Spring 代理和配置下运行；直接 `new` 对象不会经过代理。
@@ -170,13 +171,13 @@ import java.lang.annotation.Target;
     ElementType.ANNOTATION_TYPE, ElementType.TYPE_USE})
 @Retention(RetentionPolicy.RUNTIME)
 @Constraint(validatedBy = StrongCodeValidator.class)
-@interface StrongCode {
+public @interface StrongCode {
     String message() default "{strongCode.invalid}";
     Class<?>[] groups() default {};
     Class<? extends Payload>[] payload() default {};
 }
 
-class StrongCodeValidator implements ConstraintValidator<StrongCode, String> {
+public class StrongCodeValidator implements ConstraintValidator<StrongCode, String> {
     @Override public boolean isValid(String value, ConstraintValidatorContext context) {
         return value == null || value.matches("[A-Z]{2}-\\d{4}");
     }
@@ -187,7 +188,7 @@ System.out.println(new StrongCodeValidator().isValid("AB-1234", null));
 // 说明：ConstraintValidator.isValid 对 null 按注解契约处理，并检查值是否满足示例前缀；同一验证器实例可能并发复用，不能保存每次请求状态。
 ```
 
-如果 null 应由 `@NotNull` 负责，就让自定义验证器返回 true；把空值和格式规则混在一起会影响组合约束。验证器不应查询当前登录用户、读取数据库后决定能否操作，那是授权或领域规则。
+实际 Java 工程中将公开注解 `StrongCode` 和公开验证器 `StrongCodeValidator` 分别保存为同名文件，provider 才能通过公共无参构造器实例化验证器；示例最后的直接调用只验证正则，不验证框架集成。如果 null 应由 `@NotNull` 负责，就让自定义验证器返回 true；把空值和格式规则混在一起会影响组合约束。验证器不应查询当前登录用户、读取数据库后决定能否操作，那是授权或领域规则。
 
 ### 字段错误响应：稳定输出 FieldError
 
@@ -240,6 +241,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 
 @Validated
+@org.springframework.web.bind.annotation.RestController
 class SearchController {
     @GetMapping("/users/{id}")
     String find(@PathVariable @Min(1) long id,
@@ -252,9 +254,11 @@ System.out.println("7/0");
 // 输出：7/0
 ```
 
-字符串到 `long` 的转换失败通常先于 `@Min` 发生；不要把“类型转换成功”当作“值域合法”。路径参数、分页大小和排序字段仍要限制上限，授权要在确定资源主体后单独执行。
+Spring MVC 6.1+ 可在去掉类级 `@Validated` 时使用内建方法校验；这里保留该注解表示通过方法校验代理执行，异常类型和处理方式取决于配置。字符串到 `long` 的转换失败通常先于 `@Min` 发生；不要把“类型转换成功”当作“值域合法”。路径参数、分页大小和排序字段仍要限制上限，授权要在确定资源主体后单独执行。
 
-## 常用调用标题补齐
+## 更多约束声明
+
+以下片段需导入 `jakarta.validation` 对应约束与 Java 类型，并由 `Validator` 或容器触发；仅创建 DTO 不会执行校验。
 
 ### `@NotNull`：拒绝 null 值
 
@@ -319,7 +323,7 @@ class LocaleExample {
 
 ### `@Constraint`：声明自定义约束
 
-`@Constraint` 将注解绑定到 `ConstraintValidator`；验证器应无状态，并把 null 策略交给 `@NotNull`。
+`@Constraint` 将注解绑定到 `ConstraintValidator`；验证器应无状态，并把 null 策略交给 `@NotNull`。此处是注解声明片段，需另行提供公开的 `SlugValidator implements ConstraintValidator<Slug, String>`，并在 `isValid` 中检查格式、对 null 返回 true；还需由 `Validator` 或 Spring 的校验边界触发，单独声明不会执行校验。
 
 ```java
 // 作用：通过 @Constraint 声明自定义约束。
@@ -367,7 +371,7 @@ System.out.println(new RegistrationService().accept(new RegisterRequest("Ann", "
 // 输出：created:Ann
 ```
 
-这里直接 `new RegistrationService()` 只验证合法 DTO 会得到普通方法结果 `created:Ann`，不会触发 `@Valid`。真实调用必须经过 Spring 容器提供的方法校验代理或 MVC 参数解析边界，届时消息转换器先把 body 变成 `RegisterRequest`，Bean Validation 再检查约束，Security 决定主体是否有注册权限，服务层最后处理业务。案例没有把验证器当作授权器，也没有让 JSON 转换承担必填规则。
+这里直接 `new RegistrationService()` 只验证合法 DTO 会得到普通方法结果 `created:Ann`，不会触发 `@Valid`。真实调用必须经过 Spring 容器提供的方法校验代理或 MVC 参数解析边界，届时Security 过滤器通常先执行 URL 授权，MVC 再将 body 转换为 `RegisterRequest` 并验证，服务层还可执行方法授权和业务检查。案例没有把验证器当作授权器，也没有让 JSON 转换承担必填规则。
 
 ## 易混点
 
